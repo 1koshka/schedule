@@ -9,13 +9,16 @@
   const MONTHS_DAT = ['январю', 'февралю', 'марту', 'апрелю', 'маю', 'июню', 'июлю', 'августу', 'сентябрю', 'октябрю', 'ноябрю', 'декабрю'];
   const MONTHS_PREP = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
   const WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
-  // Нерабочие праздничные дни по ст. 112 ТК РФ (без переносов выходных)
+  // Праздничные дни Республики Казахстан (Закон «О праздниках в РК»), без переносов выходных
   const HOLIDAYS = {
-    '01-01': 'Новогодние каникулы', '01-02': 'Новогодние каникулы', '01-03': 'Новогодние каникулы', '01-04': 'Новогодние каникулы',
-    '01-05': 'Новогодние каникулы', '01-06': 'Новогодние каникулы', '01-07': 'Рождество Христово', '01-08': 'Новогодние каникулы',
-    '02-23': 'День защитника Отечества', '03-08': 'Международный женский день', '05-01': 'Праздник Весны и Труда',
-    '05-09': 'День Победы', '06-12': 'День России', '11-04': 'День народного единства',
+    '01-01': 'Новый год', '01-02': 'Новый год', '01-07': 'Православное Рождество',
+    '03-08': 'Международный женский день', '03-21': 'Наурыз мейрамы', '03-22': 'Наурыз мейрамы', '03-23': 'Наурыз мейрамы',
+    '05-01': 'Праздник единства народа Казахстана', '05-07': 'День защитника Отечества', '05-09': 'День Победы',
+    '07-06': 'День столицы', '08-30': 'День Конституции', '10-25': 'День Республики', '12-16': 'День Независимости',
   };
+  // Курбан айт — дата меняется каждый год (первый день — выходной)
+  const HOLIDAYS_DATED = { '2026-05-27': 'Курбан айт' };
+  const MZP = 85000; // минимальная зарплата РК, 2026
   const COLORS = ['#3fbf9f', '#5aa2f0', '#8f7cf0', '#e9a23b', '#e46a6a', '#d97ac0', '#7fb85a', '#9aa5b4'];
 
   const uid = () => Math.random().toString(36).slice(2, 9);
@@ -29,17 +32,22 @@
   const nf2 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
   const fmtH = n => nf2.format(n);
-  const fmtRub = n => nf0.format(Math.round(n)) + ' ₽';
+  const fmtMoney = n => nf0.format(Math.round(n)) + ' ₸';
   const fmtK = n => n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace('.', ',').replace(/,0$/, '') + 'к' : String(Math.round(n));
   const plural = (n, f) => { const a = Math.abs(n) % 100, b = a % 10; return f[a > 10 && a < 20 ? 2 : b === 1 ? 0 : b >= 2 && b <= 4 ? 1 : 2]; };
-  const holidayName = k => HOLIDAYS[k.slice(5)];
+  const holidayName = k => {
+    const o = S.hol && S.hol[k];
+    if (o === false) return null;
+    return HOLIDAYS_DATED[k] || HOLIDAYS[k.slice(5)] || (o ? 'Праздничный день' : null);
+  };
 
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 1,
+      v: 2,
       settings: {
-        rate: 585, nightPct: 0, holidayOn: true, holidayMult: 2, taxPct: 13, showNet: true,
+        rate: 585, nightPct: 0, holidayOn: true, holidayMult: 1.5,
+        opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system',
         bonuses: [{ id: uid(), name: 'Надбавка', kind: 'pct', value: 10 }],
       },
@@ -50,6 +58,7 @@
         { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#e9a23b', work: false },
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#e46a6a', work: false },
       ],
+      hol: {},
       days: {},
     };
   }
@@ -63,9 +72,15 @@
   function normalize(d) {
     const base = defaults();
     if (!d || typeof d !== 'object') throw new Error('bad');
+    const settings = { ...base.settings, ...(d.settings || {}) };
+    if (!d.v || d.v < 2) { // переход с первой версии (российские настройки)
+      if (num(settings.holidayMult) === 2) settings.holidayMult = 1.5;
+      delete settings.taxPct;
+    }
     return {
-      v: 1,
-      settings: { ...base.settings, ...(d.settings || {}) },
+      v: 2,
+      settings,
+      hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types: Array.isArray(d.types) && d.types.length ? d.types : base.types,
       days: d.days && typeof d.days === 'object' ? d.days : {},
     };
@@ -134,7 +149,13 @@
     }));
     r.bonusTotal = r.bonuses.reduce((a, b) => a + b.amount, 0);
     r.gross = r.base + r.nightPay + r.hol + r.extra + r.bonusTotal;
-    r.tax = r.gross * num(S.settings.taxPct) / 100;
+    // Удержания с работника в РК: ОПВ (база до 50 МЗП), ВОСМС (база до 20 МЗП), ИПН после вычетов
+    const st = S.settings;
+    r.opv = Math.min(r.gross, 50 * MZP) * num(st.opvPct) / 100;
+    r.vosms = Math.min(r.gross, 20 * MZP) * num(st.vosmsPct) / 100;
+    r.ipnBase = Math.max(0, r.gross - r.opv - r.vosms - num(st.deduction));
+    r.ipn = r.ipnBase * num(st.ipnPct) / 100;
+    r.tax = r.opv + r.vosms + r.ipn;
     r.net = r.gross - r.tax;
     return r;
   }
@@ -224,33 +245,35 @@
       const done = monthCalc(y, m, todayKey()).gross;
       const pct = Math.min(100, Math.round(done / r.gross * 100));
       progress = `<div class="progress"><div class="bar"><i style="width:${pct}%"></i></div>
-        <div class="sub"><span>Заработано к сегодняшнему дню</span><b>${fmtRub(done)}</b></div></div>`;
+        <div class="sub"><span>Заработано к сегодняшнему дню</span><b>${fmtMoney(done)}</b></div></div>`;
     }
     $('#income').innerHTML = `
       <span class="eyebrow">Начислено за ${MONTHS[m].toLowerCase()}</span>
-      <div class="big">${nf0.format(Math.round(r.gross))}<small>₽</small></div>
+      <div class="big">${nf0.format(Math.round(r.gross))}<small>₸</small></div>
       <div class="sub">
-        ${st.showNet && num(st.taxPct) > 0 ? `<span>на руки <b>${fmtRub(r.net)}</b></span>` : ''}
-        ${diffHtml(r.gross, p.gross, fmtRub, pm)}
+        ${st.showNet && r.tax > 0 ? `<span>на руки <b>${fmtMoney(r.net)}</b></span>` : ''}
+        ${diffHtml(r.gross, p.gross, fmtMoney, pm)}
       </div>${progress}`;
 
     const avg = r.shifts ? r.gross / r.shifts : 0;
     $('#tiles').innerHTML = `
       <div class="tile"><span class="eyebrow">Часы</span><span class="v">${fmtH(r.hours)}</span>${diffHtml(r.hours, p.hours, fmtH, pm).replace(/ к \S+| как в \S+/, '')}</div>
       <div class="tile"><span class="eyebrow">Смены</span><span class="v">${r.shifts}</span>${diffHtml(r.shifts, p.shifts, String, pm).replace(/ к \S+| как в \S+/, '')}</div>
-      <div class="tile"><span class="eyebrow">За смену</span><span class="v">${avg ? fmtK(avg) : '—'}${avg ? '<small>₽</small>' : ''}</span><span class="diff eq">в среднем</span></div>`;
+      <div class="tile"><span class="eyebrow">За смену</span><span class="v">${avg ? fmtK(avg) : '—'}${avg ? '<small>₸</small>' : ''}</span><span class="diff eq">в среднем</span></div>`;
 
     const rows = [];
-    if (r.base) rows.push(`<div class="row"><span>По ставке<small>${fmtH(r.hours)} ч × ${fmtRub(st.rate)}</small></span><b>${fmtRub(r.base)}</b></div>`);
-    if (r.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(st.nightPct))}%<small>${fmtH(r.night)} ч</small></span><b>${fmtRub(r.nightPay)}</b></div>`);
-    if (r.hol) rows.push(`<div class="row"><span>Праздничные ×${fmtH(num(st.holidayMult))}<small>${fmtH(r.holHours)} ч в праздники</small></span><b>${fmtRub(r.hol)}</b></div>`);
-    for (const b of r.bonuses) if (b.amount) rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}</small></span><b>${fmtRub(b.amount)}</b></div>`);
-    if (r.extra) rows.push(`<div class="row"><span>Доплаты за дни</span><b>${fmtRub(r.extra)}</b></div>`);
+    if (r.base) rows.push(`<div class="row"><span>По ставке<small>${fmtH(r.hours)} ч × ${fmtMoney(st.rate)}</small></span><b>${fmtMoney(r.base)}</b></div>`);
+    if (r.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(st.nightPct))}%<small>${fmtH(r.night)} ч</small></span><b>${fmtMoney(r.nightPay)}</b></div>`);
+    if (r.hol) rows.push(`<div class="row"><span>Праздничные ×${fmtH(num(st.holidayMult))}<small>${fmtH(r.holHours)} ч в праздники</small></span><b>${fmtMoney(r.hol)}</b></div>`);
+    for (const b of r.bonuses) if (b.amount) rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}</small></span><b>${fmtMoney(b.amount)}</b></div>`);
+    if (r.extra) rows.push(`<div class="row"><span>Доплаты за дни</span><b>${fmtMoney(r.extra)}</b></div>`);
     if (rows.length) {
-      rows.push(`<div class="row total"><span>Начислено</span><b>${fmtRub(r.gross)}</b></div>`);
-      if (num(st.taxPct) > 0) {
-        rows.push(`<div class="row minus"><span>НДФЛ ${fmtH(num(st.taxPct))}%</span><b>−${fmtRub(r.tax)}</b></div>`);
-        rows.push(`<div class="row total"><span>На руки</span><b>${fmtRub(r.net)}</b></div>`);
+      rows.push(`<div class="row total"><span>Начислено</span><b>${fmtMoney(r.gross)}</b></div>`);
+      if (r.tax > 0) {
+        if (r.opv) rows.push(`<div class="row minus"><span>ОПВ ${fmtH(num(st.opvPct))}%<small>пенсионные взносы</small></span><b>−${fmtMoney(r.opv)}</b></div>`);
+        if (r.vosms) rows.push(`<div class="row minus"><span>ВОСМС ${fmtH(num(st.vosmsPct))}%<small>медстрахование</small></span><b>−${fmtMoney(r.vosms)}</b></div>`);
+        if (num(st.ipnPct)) rows.push(`<div class="row minus"><span>ИПН ${fmtH(num(st.ipnPct))}%<small>${r.ipn ? `с ${fmtMoney(r.ipnBase)} после вычета` : `доход меньше вычета ${fmtMoney(num(st.deduction))}`}</small></span><b>${r.ipn ? '−' : ''}${fmtMoney(r.ipn)}</b></div>`);
+        rows.push(`<div class="row total"><span>На руки</span><b>${fmtMoney(r.net)}</b></div>`);
       }
     }
     const used = S.types.filter(tp => r.byType[tp.id]).map(tp =>
@@ -408,10 +431,14 @@
     const hol = holidayName(k);
     let sel = e && typeById(e.t) ? e.t : null;
     const draft = { h: e?.h, n: e?.n, x: e?.x ?? '', note: e?.note || '' };
+    const holDefault = !!(HOLIDAYS_DATED[k] || HOLIDAYS[k.slice(5)]);
+    let holOn = !!hol;
+    const holOverride = () => holOn === holDefault ? undefined : holOn;
 
     openSheet(`${head(`${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]}`, `${WD_FULL[(dt.getDay() + 6) % 7]}${hol ? ' · ' + esc(hol) : ''}`)}
       <div class="chips" id="d-types"></div>
       <div class="stack" id="d-fields"></div>
+      <div class="group"><label class="line"><span>Праздничный день<small>оплата ×${esc(fmtH(num(S.settings.holidayMult)))}${holDefault ? '' : ' — отметьте, если день объявлен праздником'}</small></span><span class="toggle"><input type="checkbox" id="d-hol"${holOn ? ' checked' : ''}><i></i></span></label></div>
       <div class="row-btns"><button class="btn" id="d-clear"${e ? '' : ' disabled'}>Очистить</button><button class="btn primary" id="d-save">Сохранить</button></div>`, {
       onMount(api) {
         const root = api.el;
@@ -435,8 +462,11 @@
         const updTotal = () => {
           const box = root.querySelector('#d-total');
           if (!box) return;
+          const keep = S.hol[k];
+          if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
           const c = dayCalc(k, entry());
-          box.innerHTML = `<span>За этот день</span><b>${fmtRub(c ? c.total : 0)}</b>`;
+          if (keep === undefined) delete S.hol[k]; else S.hol[k] = keep;
+          box.innerHTML = `<span>За этот день</span><b>${fmtMoney(c ? c.total : 0)}</b>`;
         };
         const renderFields = () => {
           const t = typeById(sel);
@@ -447,7 +477,7 @@
               <label class="field">Часы<input id="d-h" inputmode="decimal" value="${esc(draft.h ?? t.hours)}"></label>
               <label class="field">Из них ночных<input id="d-n" inputmode="decimal" value="${esc(draft.n ?? t.night)}"></label>
             </div>` : ''}
-            <label class="field">Разовая доплата, ₽<input id="d-x" inputmode="decimal" placeholder="0" value="${esc(draft.x)}"></label>
+            <label class="field">Разовая доплата, ₸<input id="d-x" inputmode="decimal" placeholder="0" value="${esc(draft.x)}"></label>
             <label class="field">Заметка<textarea id="d-note" rows="2" placeholder="Подмена, переработка, кто менял…">${esc(draft.note)}</textarea></label>
             <div class="day-total" id="d-total"></div>`;
           const bind = (id, key) => { const i = f.querySelector(id); if (i) i.addEventListener('input', () => { draft[key] = i.value; updTotal(); }); };
@@ -465,11 +495,13 @@
           pushUndo();
           const out = entry();
           if (out) S.days[k] = out; else delete S.days[k];
+          if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
           save(); render(); api.close();
         };
         root.querySelector('#d-clear').onclick = () => {
           pushUndo(); delete S.days[k]; save(); render(); api.close();
         };
+        root.querySelector('#d-hol').addEventListener('change', ev => { holOn = ev.target.checked; updTotal(); });
         renderTypes(); renderFields();
       },
     });
@@ -613,11 +645,17 @@
     openSheet(`${head('Настройки')}
       <h3>Оплата</h3>
       <div class="group">
-        ${inputLine('rate', 'Ставка в час', '₽')}
-        ${inputLine('nightPct', 'Доплата за ночные', '%', 'часы с 22:00 до 6:00')}
-        ${toggleLine('holidayOn', 'Праздники оплачиваются выше', 'нерабочие праздничные дни по ТК РФ')}
-        ${inputLine('holidayMult', 'Коэффициент за праздник', '×')}
-        ${inputLine('taxPct', 'НДФЛ', '%')}
+        ${inputLine('rate', 'Ставка в час', '₸')}
+        ${inputLine('nightPct', 'Доплата за ночные', '%', 'часы с 22:00 до 6:00, по ТК РК не меньше 50%')}
+        ${toggleLine('holidayOn', 'Праздники оплачиваются выше', 'праздничные дни РК')}
+        ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5')}
+      </div>
+      <h3>Удержания</h3>
+      <div class="group">
+        ${inputLine('opvPct', 'ОПВ', '%', 'пенсионные взносы')}
+        ${inputLine('vosmsPct', 'ВОСМС', '%', 'взносы на медстрахование')}
+        ${inputLine('ipnPct', 'ИПН', '%')}
+        ${inputLine('deduction', 'Вычет в месяц', '₸', '30 МРП = 129 750 ₸. Поставьте 0, если вычет берёт другой работодатель')}
         ${toggleLine('showNet', 'Показывать сумму на руки')}
       </div>
       <h3>Надбавки и премии</h3>
@@ -658,7 +696,7 @@
             <div class="bonus" data-id="${esc(b.id)}">
               <input data-f="name" value="${esc(b.name)}" placeholder="Название" aria-label="Название">
               <input data-f="value" class="val" inputmode="decimal" value="${esc(b.value)}" aria-label="Размер">
-              <span class="seg"><button data-k="pct" class="${b.kind === 'pct' ? 'on' : ''}">%</button><button data-k="fixed" class="${b.kind === 'fixed' ? 'on' : ''}">₽/мес</button></span>
+              <span class="seg"><button data-k="pct" class="${b.kind === 'pct' ? 'on' : ''}">%</button><button data-k="fixed" class="${b.kind === 'fixed' ? 'on' : ''}">₸/мес</button></span>
               <button class="x" data-del aria-label="Удалить">×</button>
             </div>`).join('') + '<button class="addline" id="s-add-bonus">+ Добавить надбавку</button>';
         };
@@ -683,7 +721,7 @@
           root.querySelector('#s-types').innerHTML = S.types.map(t => `
             <button class="typerow" data-type="${esc(t.id)}">
               <span class="chip-sw">${swatch(t)}</span>
-              <span><b>${esc(t.name)}</b><small>${t.work ? `${fmtH(num(t.hours))} ч${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtRub(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
+              <span><b>${esc(t.name)}</b><small>${t.work ? `${fmtH(num(t.hours))} ч${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtMoney(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
             </button>`).join('') + '<button class="addline" data-type="">+ Новый тип смены</button>';
         };
@@ -733,7 +771,7 @@
           <label class="field">Часов в смене<input id="t-hours" inputmode="decimal" value="${esc(t.hours)}"></label>
           <label class="field">Из них ночных<input id="t-night" inputmode="decimal" value="${esc(t.night)}"></label>
         </div>
-        <label class="field">Своя ставка, ₽/ч<input id="t-rate" inputmode="decimal" value="${esc(t.rate || '')}" placeholder="как в настройках (${esc(S.settings.rate)} ₽)"></label>
+        <label class="field">Своя ставка, ₸/ч<input id="t-rate" inputmode="decimal" value="${esc(t.rate || '')}" placeholder="как в настройках (${esc(S.settings.rate)} ₸)"></label>
       </div>
       <h3>Цвет</h3>
       <div class="colors" id="t-colors">${COLORS.map(c => `<button style="--c:${c}" data-c="${c}" class="${t.color === c ? 'on' : ''}" aria-label="Цвет ${c}"></button>`).join('')}</div>
