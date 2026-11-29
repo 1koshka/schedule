@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '17'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '18'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -366,9 +366,9 @@
 
   function renderChips() {
     const chips = S.types.map(t =>
-      `<button class="chip${paint === t.id ? ' on' : ''}" data-paint="${esc(t.id)}">${swatch(t)}${esc(t.name)}</button>`).join('');
+      `<button class="chip${paint === t.id ? ' on' : ''}" data-paint="${esc(t.id)}" aria-pressed="${paint === t.id}">${swatch(t)}${esc(t.name)}</button>`).join('');
     $('#paint-chips').innerHTML = chips +
-      `<button class="chip erase${paint === 'erase' ? ' on' : ''}" data-paint="erase"><span class="sw">✕</span>Стереть</button>`;
+      `<button class="chip erase${paint === 'erase' ? ' on' : ''}" data-paint="erase" aria-pressed="${paint === 'erase'}"><span class="sw">✕</span>Стереть</button>`;
     fitChips();
     const t = typeById(paint);
     $('#paint-hint').textContent = paint === 'erase' ? 'Касайтесь дней, чтобы стереть. Можно вести пальцем'
@@ -650,7 +650,28 @@
     wrap.querySelector('.backdrop').addEventListener('click', close);
     wrap.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
     wrap.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-    const api = { el: wrap.querySelector('.sheet'), close };
+    // Смахнуть лист вниз, чтобы закрыть (как в iOS)
+    const sheet = wrap.querySelector('.sheet'), bd = wrap.querySelector('.backdrop');
+    let sy = null, dy = 0, drag = false, t0 = 0;
+    sheet.addEventListener('touchstart', e => {
+      sy = sheet.scrollTop > 0 || e.target.closest('input, textarea, select, .chips.one') ? null : e.touches[0].clientY;
+      dy = 0; drag = false; t0 = Date.now();
+    }, { passive: true });
+    sheet.addEventListener('touchmove', e => {
+      if (sy == null) return;
+      dy = e.touches[0].clientY - sy;
+      if (!drag && dy > 8 && sheet.scrollTop <= 0) { drag = true; sheet.style.transition = 'none'; bd.style.transition = 'none'; }
+      if (drag) { e.preventDefault(); const y = Math.max(0, dy); sheet.style.transform = `translateY(${y}px)`; bd.style.opacity = String(Math.max(0, 1 - y / 500)); }
+    }, { passive: false });
+    sheet.addEventListener('touchend', () => {
+      if (!drag) { sy = null; return; }
+      sheet.style.transition = ''; bd.style.transition = '';
+      const fast = dy / Math.max(1, Date.now() - t0) > 0.5;
+      if (dy > 130 || (fast && dy > 40)) { sheet.style.transform = 'translateY(100%)'; bd.style.opacity = '0'; close(); }
+      else { sheet.style.transform = ''; bd.style.opacity = ''; }
+      sy = null; drag = false;
+    });
+    const api = { el: sheet, close };
     opts.onMount && opts.onMount(api);
     return api;
   }
@@ -668,6 +689,10 @@
 
   /* ---------- Карточка «Время и ставка» (день и тип смены) ---------- */
   const ICON = {
+    save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+    load: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 19h14"/></svg>',
+    paste: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="16" rx="3"/><path d="M9 3h6v4H9zM9 12h6M9 16h4"/></svg>',
     clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     coins: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 10v4M17.5 10v4"/></svg>',
   };
@@ -817,6 +842,7 @@
 
     openSheet(`${head(`${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`, `${WD_FULL[(dt.getDay() + 6) % 7]}${hname ? ' · ' + esc(hname) : ''}`)}
       <div class="chips one" id="d-types"></div>
+      <p class="dayoff" id="d-off" hidden>Выходной — смены нет. Выберите вид смены выше, чтобы отметить день.</p>
       <div class="stack gap14" id="d-work"></div>
       <section class="pane" id="d-add">
         <div class="pane-head"><span class="pane-ico">${ICON.coins}</span><b>Надбавки и доплаты</b></div>
@@ -869,6 +895,7 @@
           root.querySelector('#d-add').hidden = !t;
           root.querySelector('#d-holline').hidden = !(t && t.work);
           root.querySelector('#d-noteline').hidden = !t;
+          root.querySelector('#d-off').hidden = !!t;
         };
         const renderXs = () => {
           root.querySelector('#d-xs').innerHTML = xs.map((x, i) => `<div class="xrow" data-i="${i}">
@@ -1026,7 +1053,7 @@
         <label class="line"><span>Заменять отмеченные дни<small>иначе заполнятся только пустые</small></span><span class="toggle"><input type="checkbox" id="a-over" checked><i></i></span></label>
       </div>
       <button class="btn primary" id="a-go">Заполнить</button>
-      <button class="btn danger" id="a-clear">Очистить ${MONTHS[view.m].toLowerCase()}</button>`, {
+      <button class="btn ghost danger-text" id="a-clear">Очистить ${MONTHS[view.m].toLowerCase()}</button>`, {
       onMount(api) {
         const root = api.el;
         const startI = root.querySelector('#a-start');
@@ -1139,15 +1166,19 @@
         <div class="line"><span>Тема</span>${seg('theme', [['system', 'Авто'], ['dark', 'Тёмная'], ['light', 'Светлая']])}</div>
       </div>
       <h3>Резервная копия</h3>
-      <p class="hint">Всё хранится только в этом браузере. Если удалить приложение с экрана «Домой» или очистить данные Safari, отметки пропадут. Сохраняйте копию раз в месяц.</p>
-      <div class="row-btns"><button class="btn" id="s-export">Сохранить файл</button><button class="btn" id="s-copy">Скопировать</button></div>
-      <div class="row-btns"><button class="btn" id="s-import">Загрузить файл</button><button class="btn" id="s-paste">Вставить текст</button></div>
+      <div class="group">
+        <button class="act" id="s-export">${ICON.save}<span>Сохранить копию<small>${S.settings.lastBackup ? `последняя — ${new Date(S.settings.lastBackup).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : 'в «Файлы» или отправить себе'}</small></span></button>
+        <button class="act" id="s-copy">${ICON.copy}<span>Скопировать текстом<small>чтобы вставить в заметки</small></span></button>
+        <button class="act" id="s-import">${ICON.load}<span>Восстановить из файла</span></button>
+        <button class="act" id="s-paste">${ICON.paste}<span>Восстановить из текста</span></button>
+      </div>
+      <p class="hint">Отметки хранятся только на этом телефоне. Если удалить приложение с экрана «Домой», они пропадут.</p>
       <input type="file" id="s-file" accept=".json,application/json" hidden>
       <h3${navigator.serviceWorker && navigator.serviceWorker.controller ? '' : ' hidden'}>Приложение</h3>
       <div class="group"${navigator.serviceWorker && navigator.serviceWorker.controller ? '' : ' hidden'}>
         <div class="line"><span>Версия ${APP_VERSION}<small>обновления приходят сами при запуске с интернетом</small></span><button class="pill" id="s-update">Проверить</button></div>
       </div>
-      <button class="btn danger" id="s-reset">Удалить все данные</button>`, {
+      <button class="btn ghost danger-text" id="s-reset">Удалить все данные</button>`, {
       onMount(api) {
         const root = api.el;
         const changed = () => { save(); render(); };

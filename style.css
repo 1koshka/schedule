@@ -434,3 +434,29 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .mcell.now { box-shadow: inset 0 0 0 1.5px var(--violet); }
 .mcell.on { background: var(--violet); color: var(--on-violet); }
 .mcell.on small { color: rgba(255, 255, 255, .78); }
+
+/* ---------- Финальная шлифовка ---------- */
+/* Режим быстрой отметки: пустые дни подсвечиваются как места, куда можно нажать */
+.grid.painting .cell:not(.has):not(.out) { background: var(--surface); }
+.chip:active, .mcell:active, .wide-btn:active, .next:active, .typerow:active, .act:active { transform: scale(.97); }
+.chip, .mcell, .wide-btn, .next, .typerow, .act { transition: transform .12s, background .15s, color .15s; }
+
+/* Тихие действия: очистить месяц, удалить данные */
+.btn.ghost.danger-text { color: var(--rose); align-self: center; padding: 0 20px; }
+
+/* Строки действий (резервная копия) */
+.act { display: flex; align-items: center; gap: 14px; width: 100%; padding: 13px 16px; text-align: left; }
+.act svg { width: 20px; height: 20px; color: var(--violet); }
+.act span { display: flex; flex-direction: column; min-width: 0; font-weight: 600; }
+.act small { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+
+/* Выходной в карточке дня */
+.dayoff { margin: 0; padding: 18px; border-radius: var(--r-lg); background: var(--surface); color: var(--muted); font-size: 14px; text-align: center; }
+
+/* Приложение с экрана «Домой» в светлой теме: часы iPhone белые, поэтому полоса под ними тёмная */
+@media (display-mode: standalone) {
+  :root[data-theme="light"] body::before { background: #16141d; }
+}
+@media (display-mode: standalone) and (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) body::before { background: #16141d; }
+}
