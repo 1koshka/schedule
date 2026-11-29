@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '19'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '20'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -279,6 +279,26 @@
   /* ---------- Отрисовка ---------- */
   const grid = $('#grid');
 
+  /* ---------- Движение ---------- */
+  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const popKeys = new Map(); // дни, которые только что отметили: ключ → задержка анимации
+  const shown = {};          // последние показанные числа для плавного досчёта
+  function countTo(el, key, to, fmt) {
+    if (!el) return;
+    const from = shown[key] ?? 0;
+    shown[key] = to;
+    if (from === to || reduced()) { el.textContent = fmt(to, true); return; }
+    const t0 = performance.now(), dur = 700;
+    el.textContent = fmt(from, false);
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      el.textContent = fmt(from + (to - from) * e, p === 1);
+      if (p < 1 && el.isConnected && shown[key] === to) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  const restart = (el, cls) => { if (!el || reduced()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+
   function render() {
     applyTheme();
     renderHeader(); renderGrid(); renderChips(); renderSummary();
@@ -354,9 +374,12 @@
         label += `, ${t.name}`;
       }
       if (e && e.note) inner += '<span class="dot"></span>';
-      html += `<button class="${cls.join(' ')}" data-k="${k}"${t ? ` style="--c:${esc(t.color)}"` : ''} aria-label="${esc(label)}">${inner}</button>`;
+      let style = t ? `--c:${esc(t.color)};` : '';
+      if (t && popKeys.has(k) && !reduced()) { cls.push('pop'); style += `animation-delay:${popKeys.get(k)}ms;`; }
+      html += `<button class="${cls.join(' ')}" data-k="${k}"${style ? ` style="${style}"` : ''} aria-label="${esc(label)}">${inner}</button>`;
     }
     grid.innerHTML = html;
+    popKeys.clear();
     grid.classList.toggle('painting', !!paint);
   }
 
@@ -365,15 +388,22 @@
   }
 
   function renderChips() {
+    const row = $('#paint-chips');
+    const ids = [...S.types.map(t => t.id), 'erase'];
+    if (row.children.length === ids.length && [...row.children].every((c, i) => c.dataset.paint === ids[i])) {
+      [...row.children].forEach(c => { const on = c.dataset.paint === paint; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+    } else renderChipsFull();
+    const t = typeById(paint);
+    $('#paint-hint').textContent = paint === 'erase' ? 'Касайтесь дней, чтобы стереть. Можно вести пальцем'
+      : t ? `Касайтесь дней — «${t.name}». Можно вести пальцем`
+      : 'Быстрая отметка';
+  }
+  function renderChipsFull() {
     const chips = S.types.map(t =>
       `<button class="chip${paint === t.id ? ' on' : ''}" data-paint="${esc(t.id)}" aria-pressed="${paint === t.id}">${swatch(t)}${esc(t.name)}</button>`).join('');
     $('#paint-chips').innerHTML = chips +
       `<button class="chip erase${paint === 'erase' ? ' on' : ''}" data-paint="erase" aria-pressed="${paint === 'erase'}"><span class="sw">✕</span>Стереть</button>`;
     fitChips();
-    const t = typeById(paint);
-    $('#paint-hint').textContent = paint === 'erase' ? 'Касайтесь дней, чтобы стереть. Можно вести пальцем'
-      : t ? `Касайтесь дней — «${t.name}». Можно вести пальцем`
-      : 'Быстрая отметка';
   }
 
   // Строка смен прокручивается, но на экране только целые кнопки:
@@ -415,6 +445,7 @@
     $('#tiles').hidden = empty;
     $('#breakdown').hidden = empty;
     if (empty) {
+      shown.gross = 0; shown.hours = 0; shown.shifts = 0;
       $('#income').innerHTML = `
         <span class="eyebrow">${MONTHS[m]} ${y}</span>
         <div class="big muted">0<small>₸</small></div>
@@ -423,18 +454,19 @@
       return;
     }
 
-    let progress = '';
+    let progress = '', barTo = null;
     if (isCur && r.gross > 0) {
       const tk = todayKey();
       const done = monthCalc(y, m, tk).gross;
       const left = Object.keys(S.days).filter(k => k.startsWith(`${y}-${pad(m + 1)}-`) && k > tk && (typeById(S.days[k].t) || {}).work).length;
       const pct = Math.min(100, Math.max(0, Math.round(done / r.gross * 100)));
-      progress = `<div class="progress"><div class="bar"><i style="width:${pct}%"></i></div>
+      barTo = pct;
+      progress = `<div class="progress"><div class="bar"><i style="width:${shown.bar ?? 0}%"></i></div>
         <div class="sub"><span>Уже заработано <b>${fmtMoney(done)}</b></span><span>${left ? `ещё ${left} ${plural(left, ['смена', 'смены', 'смен'])} · ${fmtMoney(r.gross - done)}` : 'месяц закрыт'}</span></div></div>`;
     }
     $('#income').innerHTML = `
       <span class="eyebrow">${r.netMode ? 'На руки' : 'Начислено'} за ${MONTHS[m].toLowerCase()}</span>
-      <div class="big">${nf0.format(Math.round(r.gross))}<small>₸</small></div>
+      <div class="big"><span id="big-num"></span><small>₸</small></div>
       <div class="sub">
         ${st.showNet && r.tax > 0 ? `<span>на руки <b>${fmtMoney(r.net)}</b></span>` : ''}
         ${hasPrev ? diffHtml(r.gross, p.gross, fmtMoney, pm) : ''}
@@ -442,9 +474,16 @@
 
     const avg = r.shifts ? r.gross / r.shifts : 0;
     $('#tiles').innerHTML = `
-      <div class="tile"><span class="eyebrow">Часы</span><span class="v">${fmtH(r.hours)}</span>${hasPrev ? diffHtml(r.hours, p.hours, fmtH, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">оплачено</span>'}</div>
-      <div class="tile"><span class="eyebrow">Смены</span><span class="v">${r.shifts}</span>${hasPrev ? diffHtml(r.shifts, p.shifts, String, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">за месяц</span>'}</div>
+      <div class="tile"><span class="eyebrow">Часы</span><span class="v" id="t-hours"></span>${hasPrev ? diffHtml(r.hours, p.hours, fmtH, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">оплачено</span>'}</div>
+      <div class="tile"><span class="eyebrow">Смены</span><span class="v" id="t-shifts"></span>${hasPrev ? diffHtml(r.shifts, p.shifts, String, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">за месяц</span>'}</div>
       <div class="tile"><span class="eyebrow">За смену</span><span class="v">${avg ? fmtK(avg) : '—'}${avg ? '<small>₸</small>' : ''}</span><span class="diff eq">в среднем</span></div>`;
+
+    countTo($('#big-num'), 'gross', Math.round(r.gross), v => nf0.format(Math.round(v)));
+    countTo($('#t-hours'), 'hours', r.hours, (v, end) => fmtH(end ? v : Math.round(v)));
+    countTo($('#t-shifts'), 'shifts', r.shifts, v => String(Math.round(v)));
+    const bar = $('#income .bar i');
+    if (bar && barTo != null) { requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = `${barTo}%`; })); shown.bar = barTo; }
+    else shown.bar = 0;
 
     const rows = [];
     if (r.base) rows.push(`<div class="row"><span>По ставке<small>${fmtH(r.hours)} ч оплачено × ${fmtMoney(st.rate)}</small></span><b>${fmtMoney(r.base)}</b></div>`);
@@ -534,8 +573,8 @@
     if (view.m > 11) { view.m = 0; view.y++; }
     render();
     grid.classList.remove('anim-next', 'anim-prev');
-    void grid.offsetWidth;
-    grid.classList.add(delta > 0 ? 'anim-next' : 'anim-prev');
+    restart(grid, delta > 0 ? 'anim-next' : 'anim-prev');
+    ['#next-shift', '#income', '#tiles', '#breakdown'].forEach(sel => restart($(sel), 'swap'));
   }
 
   /* ---------- Календарь: касания ---------- */
@@ -569,7 +608,7 @@
     stroke.seen.add(k);
     const cur = S.days[k];
     if (stroke.mode === 'erase') delete S.days[k];
-    else S.days[k] = cur && cur.note ? { t: paint, note: cur.note } : { t: paint };
+    else { S.days[k] = cur && cur.note ? { t: paint, note: cur.note } : { t: paint }; popKeys.set(k, 0); }
     renderGrid();
   }
 
@@ -579,18 +618,39 @@
     if (cell) openDay(cell.dataset.k);
   });
 
-  let sx = null, sy = 0;
-  grid.addEventListener('touchstart', e => { if (paint) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
-  grid.addEventListener('touchend', e => {
+  // Свайп по календарю: месяц едет за пальцем, затем уезжает или возвращается на место
+  let sx = null, sy = 0, swiping = false, sdx = 0;
+  grid.addEventListener('touchstart', e => {
+    if (paint) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; swiping = false; sdx = 0;
+  }, { passive: true });
+  grid.addEventListener('touchmove', e => {
     if (paint || sx == null) return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - sx, dy = t.clientY - sy;
-    sx = null;
-    if (Math.abs(dx) > 60 && Math.abs(dy) < 50) {
+    const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+    if (!swiping && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) { swiping = true; grid.style.transition = 'none'; }
+    if (!swiping) return;
+    sdx = dx;
+    grid.style.transform = `translateX(${dx * 0.85}px)`;
+    grid.style.opacity = String(1 - Math.min(Math.abs(dx) / 500, 0.45));
+  }, { passive: true });
+  const endSwipe = () => {
+    if (!swiping) { sx = null; return; }
+    const dx = sdx;
+    sx = null; swiping = false;
+    if (Math.abs(dx) > 60) {
       suppressClick = true; setTimeout(() => { suppressClick = false; }, 400);
-      goMonth(dx < 0 ? 1 : -1);
+      const dir = dx < 0 ? 1 : -1;
+      grid.style.transition = 'transform .16s cubic-bezier(.4, 0, 1, 1), opacity .16s';
+      grid.style.transform = `translateX(${dx < 0 ? -45 : 45}%)`;
+      grid.style.opacity = '0';
+      setTimeout(() => { grid.style.transition = 'none'; grid.style.transform = ''; grid.style.opacity = ''; goMonth(dir); requestAnimationFrame(() => { grid.style.transition = ''; }); }, 160);
+    } else {
+      grid.style.transition = 'transform .3s cubic-bezier(.22, 1, .36, 1), opacity .3s';
+      grid.style.transform = ''; grid.style.opacity = '';
     }
-  });
+  };
+  grid.addEventListener('touchend', endSwipe);
+  grid.addEventListener('touchcancel', endSwipe);
 
   $('#paint-chips').addEventListener('click', e => {
     const b = e.target.closest('[data-paint]');
@@ -892,6 +952,7 @@
           w = t && t.work ? workState(t, sel === e0?.t ? e0 : null) : null;
           box.innerHTML = w ? workCardHtml(w, `Ставка в час${num(t.rate) > 0 ? ` (у типа ${fmtMoney(t.rate)})` : ''}`) : '';
           if (w) bindWorkCard(box, w, update);
+          restart(box, 'fade');
           root.querySelector('#d-add').hidden = !t;
           root.querySelector('#d-holline').hidden = !(t && t.work);
           root.querySelector('#d-noteline').hidden = !t;
@@ -972,7 +1033,7 @@
         root.querySelector('#d-save').onclick = () => {
           pushUndo();
           const out = entry();
-          if (out) S.days[k] = out; else delete S.days[k];
+          if (out) { S.days[k] = out; popKeys.set(k, 120); } else delete S.days[k];
           if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
           save(); render(); api.close();
         };
@@ -1107,6 +1168,7 @@
           const pl = plan();
           pushUndo();
           Object.assign(S.days, pl.set);
+          Object.keys(pl.set).sort().forEach((k, i) => popKeys.set(k, Math.min(i * 22, 700)));
           pl.del.forEach(k => delete S.days[k]);
           save();
           const s = parseKey(st.start);

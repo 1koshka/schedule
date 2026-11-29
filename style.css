@@ -26,6 +26,7 @@
   --bad: var(--rose);
   --holiday: var(--rose);
 
+  --ease: cubic-bezier(.22, 1, .36, 1);
   --r-lg: 22px;
   --r-md: 16px;
   --r-sm: 12px;
@@ -103,10 +104,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .weekdays .we { color: var(--weekend); }
 .grid { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .grid.painting { touch-action: none; }
-.grid.anim-next { animation: in-next .24s cubic-bezier(.2, .8, .2, 1); }
-.grid.anim-prev { animation: in-prev .24s cubic-bezier(.2, .8, .2, 1); }
-@keyframes in-next { from { transform: translateX(16px); opacity: .3; } }
-@keyframes in-prev { from { transform: translateX(-16px); opacity: .3; } }
+.grid.anim-next { animation: in-next .38s var(--ease); }
+.grid.anim-prev { animation: in-prev .38s var(--ease); }
+@keyframes in-next { from { transform: translateX(36px); opacity: 0; } }
+@keyframes in-prev { from { transform: translateX(-36px); opacity: 0; } }
 
 .cell {
   position: relative;
@@ -189,7 +190,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .diff.up { color: var(--good); } .diff.down { color: var(--bad); } .diff.eq { color: var(--muted); }
 .progress { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .bar { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
-.bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--violet), var(--lavender)); }
+.bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--violet), var(--lavender)); transition: width .9s var(--ease); }
 .progress .sub { justify-content: space-between; font-size: 12.5px; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -230,12 +231,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 
 /* ---------- Нижние листы ---------- */
 .sheet-wrap { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
-.backdrop { position: absolute; inset: 0; background: var(--backdrop); opacity: 0; transition: opacity .24s; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.backdrop { position: absolute; inset: 0; background: var(--backdrop); opacity: 0; transition: opacity .35s var(--ease); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .sheet {
   position: relative; width: 100%; max-width: 560px; max-height: 90vh; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg); border-radius: 28px 28px 0 0; box-shadow: var(--shadow);
   padding: 8px max(18px, env(safe-area-inset-right, 0px)) calc(22px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
-  transform: translateY(100%); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+  transform: translateY(100%); transition: transform .45s var(--ease);
   display: flex; flex-direction: column; gap: 16px;
 }
 .sheet > * { flex-shrink: 0; }
@@ -459,4 +460,40 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 }
 @media (display-mode: standalone) and (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) body::before { background: #16141d; }
+}
+
+/* ---------- Плавные переходы ---------- */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes rise2 { from { opacity: 0; transform: translateY(10px); } }
+/* Первый запуск: экран собирается сверху вниз (календарь не трогаем — он ездит при свайпе) */
+.app > :not(.grid) { animation: rise .6s var(--ease) both; }
+.app > :nth-child(2) { animation-delay: .03s; } .app > :nth-child(3) { animation-delay: .06s; }
+.app > :nth-child(5) { animation-delay: .1s; } .app > :nth-child(6) { animation-delay: .13s; }
+.app > :nth-child(7) { animation-delay: .16s; } .app > :nth-child(n+8) { animation-delay: .19s; }
+/* Смена месяца: блоки ниже календаря мягко поднимаются друг за другом */
+.app > .swap { animation: rise2 .45s var(--ease) both !important; }
+.app > #income.swap { animation-delay: .04s !important; }
+.app > #tiles.swap { animation-delay: .08s !important; }
+.app > #breakdown.swap { animation-delay: .12s !important; }
+/* Отмеченный день проявляется; при заполнении по графику — волной */
+.cell.pop { animation: pop .5s var(--ease) both; }
+@keyframes pop {
+  0% { background: transparent; transform: scale(.82); }
+  60% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+/* Окно открывается: содержимое появляется каскадом */
+.sheet-wrap.open .sheet > :not(.sheet-foot):not(.grabber) { animation: rise .5s var(--ease) both; }
+.sheet-wrap.open .sheet > :nth-child(3) { animation-delay: .04s; }
+.sheet-wrap.open .sheet > :nth-child(4) { animation-delay: .08s; }
+.sheet-wrap.open .sheet > :nth-child(5) { animation-delay: .11s; }
+.sheet-wrap.open .sheet > :nth-child(6) { animation-delay: .14s; }
+.sheet-wrap.open .sheet > :nth-child(n+7) { animation-delay: .17s; }
+/* Новое содержимое внутри окна (смена вида смены) */
+.sheet .fade { animation: rise2 .35s var(--ease) both !important; animation-delay: 0s !important; }
+/* Мягкие смены состояния */
+.chip, .seg button, .toggle i, .toggle i::after, .icon-btn, .btn, .pill { transition-timing-function: var(--ease); }
+.chip { transition-duration: .25s; }
+@media (prefers-reduced-motion: reduce) {
+  .cell.pop, .app > *, .sheet-wrap.open .sheet > *, .sheet .fade { animation: none !important; }
 }
