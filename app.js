@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '6'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '7'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -251,7 +251,7 @@
     const chips = S.types.map(t =>
       `<button class="chip${paint === t.id ? ' on' : ''}" data-paint="${esc(t.id)}">${swatch(t)}${esc(t.name)}</button>`).join('');
     $('#paint-chips').innerHTML = chips +
-      `<button class="chip erase${paint === 'erase' ? ' on' : ''}" data-paint="erase"><span class="sw">✕</span>Стереть</button>`;
+      `<button class="chip erase icon${paint === 'erase' ? ' on' : ''}" data-paint="erase" aria-label="Стереть" title="Стереть"><span class="sw">✕</span></button>`;
     const t = typeById(paint);
     $('#paint-hint').textContent = paint === 'erase' ? 'Касайтесь дней, чтобы стереть. Можно вести пальцем'
       : t ? `Касайтесь дней — «${t.name}». Можно вести пальцем`
