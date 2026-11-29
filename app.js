@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '14'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '15'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -20,7 +20,9 @@
   // Курбан айт — дата меняется каждый год (первый день — выходной)
   const HOLIDAYS_DATED = { '2026-05-27': 'Курбан айт' };
   const MZP = 85000; // минимальная зарплата РК, 2026
-  const COLORS = ['#3fbf9f', '#5aa2f0', '#8f7cf0', '#e9a23b', '#e46a6a', '#d97ac0', '#7fb85a', '#9aa5b4'];
+  // Палитра типов смен: фиолетовый и сочетающиеся с ним оттенки
+  const COLORS = ['#8b7bff', '#9db4ff', '#f29bc0', '#c9c0ff', '#d58cf0', '#6e8bff', '#b79cd9', '#8e8a9e'];
+  const OLD_COLORS = { '#3fbf9f': '#8b7bff', '#5aa2f0': '#6e8bff', '#8f7cf0': '#b79cd9', '#e9a23b': '#9db4ff', '#e46a6a': '#f29bc0', '#d97ac0': '#d58cf0', '#7fb85a': '#c9c0ff', '#9aa5b4': '#8e8a9e' };
 
   const uid = () => Math.random().toString(36).slice(2, 9);
   const pad = n => String(n).padStart(2, '0');
@@ -90,7 +92,7 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 7,
+      v: 8,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
@@ -98,9 +100,9 @@
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }],
       },
       types: [
-        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
-        { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#e9a23b', work: false },
-        { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#e46a6a', work: false },
+        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#8b7bff', work: true },
+        { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#9db4ff', work: false },
+        { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#f29bc0', work: false },
       ],
       hol: {},
       days: {},
@@ -177,8 +179,11 @@
       types = types.filter(t => !gone.includes(t));
       if (settings.fillWork && !types.some(t => t.id === settings.fillWork)) delete settings.fillWork;
     }
+    if (!d.v || d.v < 8) { // новая палитра: прежние цвета типов — в фиолетовые оттенки
+      types = types.map(t => OLD_COLORS[String(t.color).toLowerCase()] ? { ...t, color: OLD_COLORS[String(t.color).toLowerCase()] } : t);
+    }
     return {
-      v: 7,
+      v: 8,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
@@ -417,7 +422,7 @@
     if (th === 'dark' || th === 'light') document.documentElement.dataset.theme = th;
     else delete document.documentElement.dataset.theme;
     const meta = $('meta[name="theme-color"]');
-    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#12161c';
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0c0b10';
   }
 
   function goMonth(delta) {
