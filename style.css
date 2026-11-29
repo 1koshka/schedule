@@ -82,15 +82,20 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 }
 
 /* ---------- Шапка ---------- */
-.top { display: flex; align-items: center; gap: 6px; min-height: 48px; }
-.month { display: flex; align-items: baseline; gap: 8px; margin-right: auto; padding-left: 2px; order: -1; min-width: 0; }
-.month h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.03em; }
-.month span { color: var(--muted); font-weight: 500; font-size: 17px; }
-.icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--fg); background: var(--surface); transition: background .15s; }
+.top { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+.month { margin: 0 auto 0 0; order: -1; min-width: 0; font-size: inherit; }
+.month button { display: flex; flex-direction: column; align-items: flex-start; padding: 0 4px 0 2px; border-radius: 10px; max-width: 100%; text-align: left; }
+.month .yr { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .1em; line-height: 1.2; }
+.month .mrow { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+.month #month-name { font-size: 26px; font-weight: 700; letter-spacing: -.03em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.month .caret { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.month button:active { opacity: .7; }
+.icon-btn { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: var(--fg); background: var(--surface); transition: background .15s; }
 .icon-btn svg { width: 20px; height: 20px; }
 .icon-btn:active { background: var(--surface-2); }
 .pill { height: 32px; padding: 0 14px; border-radius: 99px; background: color-mix(in srgb, var(--violet) 16%, var(--surface)); color: var(--violet); font-weight: 700; font-size: 13px; white-space: nowrap; }
-.top #prev { order: 0; } .top #next { order: 1; } .top #today-btn { order: -1; margin-right: 4px; } .top #settings-btn { order: 2; margin-left: 6px; }
+.top #today-btn { order: 0; } .top #prev { order: 1; } .top #next { order: 2; } .top #settings-btn { order: 3; margin-left: 6px; }
+.icon-btn.today { color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, var(--surface)); }
 
 /* ---------- Календарь ---------- */
 .weekdays, .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
@@ -384,7 +389,8 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
   .cell { height: 52px; padding: 4px 5px; border-radius: 12px; }
   .cell .num { font-size: 14.5px; }
   .cell .code { font-size: 9px; top: 4px; right: 5px; }
-  .month h1 { font-size: 24px; }
+  .month #month-name { font-size: 22px; }
+  .icon-btn { width: 34px; height: 34px; }
   .big { font-size: 36px; }
   .tile .v { font-size: 19px; }
   .foot-stats { gap: 12px; } .foot-stats b { font-size: 17px; }
@@ -395,3 +401,36 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 #a-work:empty, #a-builder:empty { display: none; }
+
+/* Ближайшая смена */
+.next { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); text-align: left; }
+.next-txt { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
+.next-txt b { font-weight: 600; font-size: 14.5px; }
+.next-txt small { color: var(--muted); font-size: 12.5px; }
+.pulse { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--violet)); flex: none; margin: 0 4px; }
+.pulse.live::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--c, var(--violet)); opacity: 0; animation: pulse 1.8s ease-out infinite; }
+@keyframes pulse { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.4); opacity: 0; } }
+
+/* Пустой месяц */
+.big.muted { color: var(--muted); }
+.income p.sub { margin: 0; max-width: 34ch; }
+.btn.compact { height: 44px; flex: none; align-self: flex-start; margin-top: 6px; padding: 0 18px; }
+
+/* Напоминание о копии */
+.backup { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 16px; border-radius: var(--r-md); background: color-mix(in srgb, var(--rose) 10%, var(--surface)); }
+.backup > span { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
+.backup b { font-weight: 600; font-size: 14px; }
+.backup small { color: var(--muted); font-size: 12.5px; }
+.backup .pill { background: color-mix(in srgb, var(--rose) 18%, var(--surface)); color: var(--rose); margin: 0; }
+
+/* Выбор месяца */
+.yearbar { display: flex; align-items: center; justify-content: space-between; }
+.yearbar b { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.mgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mcell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); text-align: left; }
+.mcell b { font-weight: 600; }
+.mcell small { color: var(--muted); font-size: 12.5px; }
+.mcell.has small { color: var(--good); }
+.mcell.now { box-shadow: inset 0 0 0 1.5px var(--violet); }
+.mcell.on { background: var(--violet); color: var(--on-violet); }
+.mcell.on small { color: rgba(255, 255, 255, .78); }

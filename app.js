@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '15'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '17'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -9,6 +9,8 @@
   const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const MONTHS_DAT = ['январю', 'февралю', 'марту', 'апрелю', 'маю', 'июню', 'июлю', 'августу', 'сентябрю', 'октябрю', 'ноябрю', 'декабрю'];
   const MONTHS_PREP = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+  const MONTHS_SHORT = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
+  const WD_SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
   const WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
   // Праздничные дни Республики Казахстан (Закон «О праздниках в РК»), без переносов выходных
   const HOLIDAYS = {
@@ -287,6 +289,40 @@
     $('#month-year').textContent = view.y;
     const t = new Date();
     $('#today-btn').hidden = t.getFullYear() === view.y && t.getMonth() === view.m;
+    renderNext();
+  }
+
+  // Ближайшая смена: «Сегодня смена · 08:00–20:00» или «Следующая смена — завтра»
+  function renderNext() {
+    const el = $('#next-shift');
+    const now = new Date();
+    if (now.getFullYear() !== view.y || now.getMonth() !== view.m) { el.hidden = true; return; }
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    for (let i = 0; i < 62; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+      const k = keyOfDate(d), e = S.days[k], t = e && typeById(e.t);
+      if (!t || !t.work) continue;
+      const sh = shiftOf(t, e);
+      const time = sh.mode === 'time' ? `${sh.start}–${sh.end}` : `${fmtH(Math.max(0, sh.length - sh.brk))} ч`;
+      let title, live = false;
+      if (i === 0 && sh.mode === 'time') {
+        const a = mins(sh.start), b = mins(sh.end);
+        const over = b <= a;
+        if (!over && nowMin >= b) continue;            // сегодняшняя уже закончилась
+        live = nowMin >= a && (over || nowMin < b);
+        title = live ? `Идёт смена · до ${sh.end}` : 'Сегодня смена';
+      } else if (i === 0) title = 'Сегодня смена';
+      else if (i === 1) title = 'Завтра смена';
+      else if (i === 2) title = 'Послезавтра смена';
+      else title = `Смена ${WD_SHORT[(d.getDay() + 6) % 7]}, ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
+      el.innerHTML = `<span class="pulse${live ? ' live' : ''}" style="--c:${esc(t.color)}"></span>
+        <span class="next-txt"><b>${title}</b><small>${live ? `с ${sh.start}` : time}${i > 2 ? ` · через ${i} ${plural(i, ['день', 'дня', 'дней'])}` : ''}</small></span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
+      el.dataset.k = k;
+      el.hidden = false;
+      return;
+    }
+    el.hidden = true;
   }
 
   function renderGrid() {
@@ -337,7 +373,7 @@
     const t = typeById(paint);
     $('#paint-hint').textContent = paint === 'erase' ? 'Касайтесь дней, чтобы стереть. Можно вести пальцем'
       : t ? `Касайтесь дней — «${t.name}». Можно вести пальцем`
-      : 'Нажмите на день или выберите смену и отмечайте касанием';
+      : 'Быстрая отметка';
   }
 
   // Строка смен прокручивается, но на экране только целые кнопки:
@@ -374,25 +410,40 @@
     const t = new Date();
     const isCur = t.getFullYear() === y && t.getMonth() === m;
 
+    const hasPrev = p.shifts > 0 || p.gross !== 0;
+    const empty = !Object.keys(S.days).some(k => k.startsWith(`${y}-${pad(m + 1)}-`));
+    $('#tiles').hidden = empty;
+    $('#breakdown').hidden = empty;
+    if (empty) {
+      $('#income').innerHTML = `
+        <span class="eyebrow">${MONTHS[m]} ${y}</span>
+        <div class="big muted">0<small>₸</small></div>
+        <p class="sub">Смен пока нет. Отметьте дни в календаре или заполните месяц по графику.</p>
+        <button class="btn soft compact" data-fill>Заполнить ${MONTHS[m].toLowerCase()}</button>`;
+      return;
+    }
+
     let progress = '';
     if (isCur && r.gross > 0) {
-      const done = monthCalc(y, m, todayKey()).gross;
-      const pct = Math.min(100, Math.round(done / r.gross * 100));
+      const tk = todayKey();
+      const done = monthCalc(y, m, tk).gross;
+      const left = Object.keys(S.days).filter(k => k.startsWith(`${y}-${pad(m + 1)}-`) && k > tk && (typeById(S.days[k].t) || {}).work).length;
+      const pct = Math.min(100, Math.max(0, Math.round(done / r.gross * 100)));
       progress = `<div class="progress"><div class="bar"><i style="width:${pct}%"></i></div>
-        <div class="sub"><span>Заработано к сегодняшнему дню</span><b>${fmtMoney(done)}</b></div></div>`;
+        <div class="sub"><span>Уже заработано <b>${fmtMoney(done)}</b></span><span>${left ? `ещё ${left} ${plural(left, ['смена', 'смены', 'смен'])} · ${fmtMoney(r.gross - done)}` : 'месяц закрыт'}</span></div></div>`;
     }
     $('#income').innerHTML = `
       <span class="eyebrow">${r.netMode ? 'На руки' : 'Начислено'} за ${MONTHS[m].toLowerCase()}</span>
       <div class="big">${nf0.format(Math.round(r.gross))}<small>₸</small></div>
       <div class="sub">
         ${st.showNet && r.tax > 0 ? `<span>на руки <b>${fmtMoney(r.net)}</b></span>` : ''}
-        ${diffHtml(r.gross, p.gross, fmtMoney, pm)}
+        ${hasPrev ? diffHtml(r.gross, p.gross, fmtMoney, pm) : ''}
       </div>${progress}`;
 
     const avg = r.shifts ? r.gross / r.shifts : 0;
     $('#tiles').innerHTML = `
-      <div class="tile"><span class="eyebrow">Часы</span><span class="v">${fmtH(r.hours)}</span>${diffHtml(r.hours, p.hours, fmtH, pm).replace(/ к \S+| как в \S+/, '')}</div>
-      <div class="tile"><span class="eyebrow">Смены</span><span class="v">${r.shifts}</span>${diffHtml(r.shifts, p.shifts, String, pm).replace(/ к \S+| как в \S+/, '')}</div>
+      <div class="tile"><span class="eyebrow">Часы</span><span class="v">${fmtH(r.hours)}</span>${hasPrev ? diffHtml(r.hours, p.hours, fmtH, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">оплачено</span>'}</div>
+      <div class="tile"><span class="eyebrow">Смены</span><span class="v">${r.shifts}</span>${hasPrev ? diffHtml(r.shifts, p.shifts, String, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">за месяц</span>'}</div>
       <div class="tile"><span class="eyebrow">За смену</span><span class="v">${avg ? fmtK(avg) : '—'}${avg ? '<small>₸</small>' : ''}</span><span class="diff eq">в среднем</span></div>`;
 
     const rows = [];
@@ -415,6 +466,58 @@
     $('#breakdown').innerHTML = `<h2>Расчёт за ${MONTHS[m].toLowerCase()}</h2>` +
       (rows.length ? `<div class="rows">${rows.join('')}</div>` : '<p class="empty">В этом месяце пока нет смен. Отметьте дни в календаре или заполните по графику.</p>') +
       (used ? `<div class="used">${used}</div>` : '');
+    renderBackup();
+  }
+
+  // Напоминание о резервной копии: если отметок много, а копии не было больше 30 дней
+  function renderBackup() {
+    const el = $('#backup');
+    const n = Object.keys(S.days).length;
+    const last = S.settings.lastBackup ? (Date.now() - new Date(S.settings.lastBackup).getTime()) / 864e5 : Infinity;
+    if (n < 5 || last < 30) { el.hidden = true; return; }
+    el.innerHTML = `<span><b>Сохраните резервную копию</b><small>${Number.isFinite(last) ? `последняя — ${Math.floor(last)} ${plural(Math.floor(last), ['день', 'дня', 'дней'])} назад` : 'отметки хранятся только на этом телефоне'}</small></span>
+      <button class="pill" data-backup>Сохранить</button>`;
+    el.hidden = false;
+  }
+  const markBackup = () => { S.settings.lastBackup = new Date().toISOString(); save(); renderBackup(); };
+
+  /* ---------- Выбор месяца ---------- */
+  function openMonthPicker() {
+    let year = view.y;
+    const now = new Date();
+    openSheet(`${head('Выбор месяца')}
+      <div class="yearbar"><button class="icon-btn" data-y="-1" aria-label="Предыдущий год"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <b id="mp-year"></b><button class="icon-btn" data-y="1" aria-label="Следующий год"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+      <div class="mgrid" id="mp-grid"></div>
+      <div class="day-total" id="mp-total"></div>`, {
+      onMount(api) {
+        const r = api.el;
+        const draw = () => {
+          r.querySelector('#mp-year').textContent = year;
+          let sum = 0, shifts = 0;
+          r.querySelector('#mp-grid').innerHTML = MONTHS_SHORT.map((name, i) => {
+            const c = monthCalc(year, i);
+            sum += c.net; shifts += c.shifts;
+            const cls = ['mcell'];
+            if (year === view.y && i === view.m) cls.push('on');
+            if (year === now.getFullYear() && i === now.getMonth()) cls.push('now');
+            if (c.shifts) cls.push('has');
+            return `<button class="${cls.join(' ')}" data-m="${i}"><b>${name}</b><small>${c.shifts ? fmtK(c.net) + ' ₸' : '—'}</small></button>`;
+          }).join('');
+          r.querySelector('#mp-total').innerHTML = `<span>За ${year} год · ${shifts} ${plural(shifts, ['смена', 'смены', 'смен'])}</span><b>${fmtMoney(sum)}</b>`;
+        };
+        r.addEventListener('click', ev => {
+          const b = ev.target.closest('button'); if (!b) return;
+          if (b.dataset.y) { year += +b.dataset.y; draw(); }
+          else if (b.dataset.m) {
+            const d = (year - view.y) * 12 + +b.dataset.m - view.m;
+            api.close();
+            if (d) goMonth(d);
+          }
+        });
+        draw();
+      },
+    });
   }
 
   function applyTheme() {
@@ -500,6 +603,10 @@
   $('#today-btn').onclick = () => { const t = new Date(); const d = (t.getFullYear() - view.y) * 12 + t.getMonth() - view.m; if (d) goMonth(d); };
   $('#undo-btn').onclick = undo;
   $('#settings-btn').onclick = openSettings;
+  $('#month-btn').onclick = openMonthPicker;
+  $('#next-shift').onclick = () => { const k = $('#next-shift').dataset.k; if (k) openDay(k); };
+  $('#income').addEventListener('click', ev => { if (ev.target.closest('[data-fill]')) openAutofill(); });
+  $('#backup').addEventListener('click', ev => { if (ev.target.closest('[data-backup]')) exportFile(); });
   $('#autofill-btn').onclick = () => openAutofill();
   document.addEventListener('keydown', e => {
     if (document.querySelector('.sheet-wrap') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
@@ -1098,7 +1205,7 @@
         root.querySelector('#s-export').onclick = exportFile;
         root.querySelector('#s-copy').onclick = async () => {
           const txt = JSON.stringify(S);
-          try { await navigator.clipboard.writeText(txt); toast('Копия в буфере обмена. Вставьте её в заметки'); }
+          try { await navigator.clipboard.writeText(txt); markBackup(); toast('Копия в буфере обмена. Вставьте её в заметки'); }
           catch (e) { showText(txt); }
         };
         const file = root.querySelector('#s-file');
@@ -1239,13 +1346,14 @@
     const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
     try {
       const f = new File([blob], name, { type: 'application/json' });
-      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Смена — копия' }); return; }
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Смена — копия' }); markBackup(); return; }
     } catch (e) { if (e && e.name === 'AbortError') return; }
     try {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      markBackup();
       toast('Файл сохранён');
     } catch (e) { showText(JSON.stringify(S)); }
   }
@@ -1302,12 +1410,13 @@
   /* ---------- Старт ---------- */
   render();
   window.addEventListener('focus', () => renderSummary());
+  setInterval(renderNext, 60000);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     checkUpdate();
     // На iPhone приложение часто не перезапускается, а возвращается из фона
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { renderSummary(); renderGrid(); checkUpdate(); }
+      if (document.visibilityState === 'visible') { renderSummary(); renderGrid(); renderNext(); checkUpdate(); }
     });
   }
 })();

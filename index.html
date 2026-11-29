@@ -26,18 +26,21 @@
     <button class="icon-btn" id="prev" aria-label="Предыдущий месяц">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
-    <div class="month">
-      <h1 id="month-name">Ноябрь</h1>
-      <span id="month-year">2026</span>
-    </div>
+    <h1 class="month">
+      <button id="month-btn" aria-label="Выбрать месяц"><span class="yr" id="month-year">2026</span>
+        <span class="mrow"><span id="month-name">Ноябрь</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span></button>
+    </h1>
     <button class="icon-btn" id="next" aria-label="Следующий месяц">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
     </button>
-    <button class="pill" id="today-btn" hidden>Сегодня</button>
+    <button class="icon-btn today" id="today-btn" aria-label="К сегодняшнему дню" title="Сегодня" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/></svg>
+    </button>
     <button class="icon-btn" id="settings-btn" aria-label="Настройки">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
     </button>
   </header>
+  <button class="next" id="next-shift" hidden></button>
 
   <div class="weekdays" aria-hidden="true">
     <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span class="we">Сб</span><span class="we">Вс</span>
@@ -46,7 +49,7 @@
 
   <section class="paint" aria-label="Быстрая отметка">
     <div class="paint-head">
-      <span class="label" id="paint-hint">Нажмите на день или выберите смену и отмечайте касанием</span>
+      <span class="label" id="paint-hint">Быстрая отметка</span>
       <button class="link-btn" id="undo-btn" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>
         Отменить
@@ -64,7 +67,7 @@
   <section class="income" id="income"></section>
   <section class="tiles" id="tiles"></section>
   <section class="card" id="breakdown"></section>
-  <p class="foot">Данные хранятся только на этом устройстве. Резервная копия — в настройках.</p>
+  <div class="backup" id="backup" hidden></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 <!--/APP-->
