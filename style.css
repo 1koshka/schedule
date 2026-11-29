@@ -308,3 +308,5 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .paint .chips { margin: 0; padding: 0; gap: 5px; scroll-snap-type: x mandatory; }
 .paint .chip { height: 36px; padding: 0 8px 0 4px; gap: 5px; font-size: 13px; justify-content: center; scroll-snap-align: start; }
 .paint .chip .sw { min-width: 24px; height: 24px; font-size: 10.5px; }
+/* Полоса под статус-баром iPhone: содержимое не просвечивает под часами при прокрутке */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }

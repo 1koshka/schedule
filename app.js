@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '8'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '9'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -56,12 +56,12 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 4,
+      v: 5,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system',
-        bonuses: [{ id: uid(), name: 'Надбавка', kind: 'pct', value: 10 }],
+        bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }],
       },
       types: [
         { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
@@ -102,8 +102,11 @@
       const times = { s: ['08:00', '20:00'], d: ['08:00', '20:00'], n: ['20:00', '08:00'] };
       types = types.map(t => times[t.id] && !t.start && num(t.hours) === 12 ? { ...t, start: times[t.id][0], end: times[t.id][1] } : t);
     }
+    if (!d.v || d.v < 5) { // название надбавки
+      settings.bonuses = (settings.bonuses || []).map(b => b.name === 'Надбавка' ? { ...b, name: 'Надбавка за сменный график' } : b);
+    }
     return {
-      v: 4,
+      v: 5,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
