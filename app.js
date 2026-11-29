@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '9'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '10'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -33,19 +33,53 @@
   const nf2 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
   const fmtH = n => nf2.format(n);
-  const fmtMoney = n => nf0.format(Math.round(n)) + ' ₸';
+  const fmtMoney = n => (Math.round(n) < 0 ? '−' : '') + nf0.format(Math.abs(Math.round(n))) + ' ₸';
   const fmtK = n => n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace('.', ',').replace(/,0$/, '') + 'к' : String(Math.round(n));
   const plural = (n, f) => { const a = Math.abs(n) % 100, b = a % 10; return f[a > 10 && a < 20 ? 2 : b === 1 ? 0 : b >= 2 && b <= 4 ? 1 : 2]; };
   // Время смены «ЧЧ:ММ»: длительность и ночные часы (22:00–06:00)
   const mins = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  function spanOf(start, end) {
+  const hm = m => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`;
+  const fmtNum = n => String(Math.round(n * 100) / 100).replace('.', ',');
+  const fmtDur = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return H && M ? `${H} ч ${M} мин` : H ? `${H} ч` : `${M} мин`; };
+  const USER_BREAKS = [['10:30', '10:40'], ['13:00', '13:40'], ['16:50', '17:00']];
+
+  // Смена по времени: длительность, перерывы без оплаты и оплачиваемые ночные часы (22:00–06:00)
+  const spanCache = new Map();
+  function calcSpan(start, end, breaks) {
+    const key = `${start}|${end}|${JSON.stringify(breaks || [])}`;
+    if (spanCache.has(key)) return spanCache.get(key);
     const a = mins(start), b = mins(end);
-    if (a == null || b == null) return null;
-    const len = ((b - a + 1440) % 1440) || 1440;
-    let night = 0;
-    for (let i = 0; i < len; i++) { const t = (a + i) % 1440; if (t >= 1320 || t < 360) night++; }
-    return { hours: len / 60, night: night / 60 };
+    let res = null;
+    if (a != null && b != null) {
+      const len = ((b - a + 1440) % 1440) || 1440;
+      const brs = (breaks || []).map(x => [mins(x[0]), mins(x[1])]).filter(x => x[0] != null && x[1] != null && x[0] !== x[1]);
+      let brk = 0, night = 0;
+      for (let i = 0; i < len; i++) {
+        const m = (a + i) % 1440;
+        if (brs.some(([s, e]) => s < e ? m >= s && m < e : m >= s || m < e)) brk++;
+        else if (m >= 1320 || m < 360) night++;
+      }
+      res = { length: len / 60, brk: brk / 60, night: night / 60 };
+    }
+    if (spanCache.size > 500) spanCache.clear();
+    spanCache.set(key, res);
+    return res;
   }
+  // Итоговые параметры смены дня: тип + изменения этого дня
+  function shiftOf(t, e) {
+    e = e || {};
+    const mode = e.m || (t.start && t.end ? 'time' : 'dur');
+    if (mode === 'time') {
+      const start = e.s ?? t.start ?? '08:00', end = e.e ?? t.end ?? '20:00';
+      const breaks = e.br ?? t.breaks ?? [];
+      const sp = calcSpan(start, end, breaks);
+      if (sp) return { mode, start, end, breaks, ...sp };
+    }
+    const length = num(e.h ?? t.hours);
+    return { mode: 'dur', length, brk: Math.min(num(e.b ?? t.brk), length), night: num(e.n ?? t.night) };
+  }
+  const typeRate = t => num(t.rate) > 0 ? num(t.rate) : num(S.settings.rate);
+  const rateOf = (t, e) => e && e.r != null ? num(e.r) : typeRate(t);
   const timeOf = t => t.start && t.end ? `${t.start}–${t.end}` : '';
   const holidayName = k => {
     const o = S.hol && S.hol[k];
@@ -56,7 +90,7 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 5,
+      v: 6,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
@@ -64,9 +98,9 @@
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }],
       },
       types: [
-        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
-        { id: 'd', code: 'Д', name: 'День', start: '08:00', end: '20:00', hours: 12, brk: 1, night: 0, color: '#5aa2f0', work: true },
-        { id: 'n', code: 'Н', name: 'Ночь', start: '20:00', end: '08:00', hours: 12, brk: 1, night: 8, color: '#8f7cf0', work: true },
+        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
+        { id: 'd', code: 'Д', name: 'День', start: '08:00', end: '20:00', breaks: [['13:00', '14:00']], hours: 12, brk: 1, night: 0, color: '#5aa2f0', work: true },
+        { id: 'n', code: 'Н', name: 'Ночь', start: '20:00', end: '08:00', breaks: [['02:00', '03:00']], hours: 12, brk: 1, night: 7, color: '#8f7cf0', work: true },
         { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#e9a23b', work: false },
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#e46a6a', work: false },
       ],
@@ -105,12 +139,34 @@
     if (!d.v || d.v < 5) { // название надбавки
       settings.bonuses = (settings.bonuses || []).map(b => b.name === 'Надбавка' ? { ...b, name: 'Надбавка за сменный график' } : b);
     }
+    const days = d.days && typeof d.days === 'object' ? d.days : {};
+    if (!d.v || d.v < 6) { // перерывы по времени, список доплат
+      types = types.map(t => {
+        if (!t.start || !t.end || Array.isArray(t.breaks)) return t;
+        let breaks = [];
+        if (t.id === 's' && t.start === '08:00' && t.end === '20:00' && num(t.brk) === 1) breaks = USER_BREAKS;
+        else if (num(t.brk) > 0) {
+          const a = mins(t.start), len = ((mins(t.end) - a + 1440) % 1440) || 1440;
+          const s0 = a + Math.round((len / 2) / 30) * 30;
+          breaks = [[hm(s0), hm(s0 + Math.round(num(t.brk) * 60))]];
+        }
+        const sp = calcSpan(t.start, t.end, breaks);
+        return { ...t, breaks, ...(sp ? { hours: sp.length, brk: sp.brk, night: sp.night } : {}) };
+      });
+      for (const e of Object.values(days)) {
+        if (!e || typeof e !== 'object') continue;
+        if (num(e.x)) e.xs = [...(e.xs || []), { n: 'Доплата', a: num(e.x) }];
+        delete e.x;
+        const t = types.find(x => x.id === e.t);
+        if ((e.h != null || e.b != null || e.n != null) && t && t.start && t.end) e.m = 'dur';
+      }
+    }
     return {
-      v: 5,
+      v: 6,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
-      days: d.days && typeof d.days === 'object' ? d.days : {},
+      days,
     };
   }
   function load() {
@@ -148,17 +204,18 @@
     if (!t) return null;
     const st = S.settings;
     const work = !!t.work;
-    const length = work ? (e.h != null ? num(e.h) : num(t.hours)) : 0;      // длительность смены
-    const brk = work ? Math.min(e.b != null ? num(e.b) : num(t.brk), length) : 0; // перерыв без оплаты
-    const hours = length - brk;                                                 // оплачиваемые часы
-    const night = work ? Math.min(e.n != null ? num(e.n) : num(t.night), hours) : 0;
-    const rate = num(t.rate) > 0 ? num(t.rate) : num(st.rate);
+    const sh = work ? shiftOf(t, e) : null;
+    const length = sh ? sh.length : 0;               // длительность смены
+    const brk = sh ? sh.brk : 0;                     // перерывы без оплаты
+    const hours = Math.max(0, length - brk);         // оплачиваемые часы
+    const night = sh ? Math.min(sh.night, hours) : 0;
+    const rate = rateOf(t, e);
     const base = hours * rate;
     const nightPay = night * rate * num(st.nightPct) / 100;
     const hol = work && st.holidayOn && holidayName(key) ? base * (num(st.holidayMult) - 1) : 0;
-    const extra = num(e.x);
+    const extra = num(e.x) + (Array.isArray(e.xs) ? e.xs.reduce((a, x) => a + num(x.a), 0) : 0);
     const bonus = base * pctSum() / 100;
-    return { t, length, brk, hours, night, base, nightPay, hol, extra, bonus, total: base + nightPay + hol + extra + bonus };
+    return { t, sh, rate, length, brk, hours, night, base, nightPay, hol, extra, bonus, total: base + nightPay + hol + extra + bonus };
   }
 
   function monthCalc(y, m, uptoKey) {
@@ -264,11 +321,11 @@
 
   // Строка смен прокручивается, но на экране только целые кнопки:
   // сколько кнопок влезает целиком — столько растягиваем на всю ширину строки
-  function fitChips() {
-    const row = $('#paint-chips');
+  function fitChips(row = $('#paint-chips')) {
     const chips = [...row.children];
     if (!chips.length) return;
     chips.forEach(c => { c.style.minWidth = ''; });
+    row.classList.remove('has-tail');
     const W = row.clientWidth;
     if (!W) return;
     const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
@@ -278,8 +335,21 @@
     if (k === ws.length || k === 0) return; // всё влезает или не влезает даже одна
     const extra = (W - used) / k;
     chips.forEach((c, i) => { c.style.minWidth = `${ws[i] + extra}px`; });
+    // Хвост в конце строки, чтобы и в самом конце прокрутки слева не было обрезанной кнопки
+    const starts = [];
+    let x = 0;
+    ws.forEach((wd, i) => { starts.push(x); x += wd + extra + gap; });
+    const total = x - gap;
+    for (const s0 of starts) {
+      const tail = s0 + W - total - gap;
+      if (s0 >= total - W - 0.5 && tail >= 0) {
+        if (tail > 0.5) { row.style.setProperty('--tail', `${tail}px`); row.classList.add('has-tail'); }
+        break;
+      }
+      if (Math.abs(s0 - (total - W)) < 0.5) break;
+    }
   }
-  window.addEventListener('resize', () => fitChips());
+  window.addEventListener('resize', () => { fitChips(); document.querySelectorAll('.sheet .chips.one').forEach(r => fitChips(r)); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitChips());
 
   function diffHtml(a, b, f, pm) {
@@ -323,7 +393,7 @@
     if (r.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(st.nightPct))}%<small>${fmtH(r.night)} ч</small></span><b>${fmtMoney(r.nightPay)}</b></div>`);
     if (r.hol) rows.push(`<div class="row"><span>Праздничные ×${fmtH(num(st.holidayMult))}<small>${fmtH(r.holHours)} ч в праздники</small></span><b>${fmtMoney(r.hol)}</b></div>`);
     for (const b of r.bonuses) if (b.amount) rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}</small></span><b>${fmtMoney(b.amount)}</b></div>`);
-    if (r.extra) rows.push(`<div class="row"><span>Доплаты за дни</span><b>${fmtMoney(r.extra)}</b></div>`);
+    if (r.extra) rows.push(`<div class="row"><span>Разовые доплаты и вычеты</span><b>${fmtMoney(r.extra)}</b></div>`);
     if (rows.length) {
       rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}</span><b>${fmtMoney(r.gross)}</b></div>`);
       if (r.tax > 0) {
@@ -449,6 +519,7 @@
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap';
     wrap.innerHTML = `<div class="backdrop"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>${html}</div>`;
+    if (wrap.querySelector('.sheet-foot')) wrap.querySelector('.sheet').classList.add('has-foot');
     document.body.appendChild(wrap);
     document.documentElement.classList.add('locked');
     requestAnimationFrame(() => wrap.classList.add('open'));
@@ -481,75 +552,281 @@
     });
   }
 
+  /* ---------- Карточка «Время и ставка» (день и тип смены) ---------- */
+  const ICON = {
+    clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    coins: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 10v4M17.5 10v4"/></svg>',
+  };
+  // Состояние редактора смены из типа и изменений дня
+  function workState(t, e) {
+    const sh = shiftOf(t, e);
+    return {
+      mode: sh.mode,
+      start: sh.start || t.start || '08:00',
+      end: sh.end || t.end || '20:00',
+      breaks: (sh.breaks || t.breaks || []).map(b => [b[0], b[1]]),
+      h: fmtNum(sh.length), b: fmtNum(sh.brk), n: fmtNum(sh.night),
+      rate: e && e.r != null ? fmtNum(e.r) : '',
+      rateDefault: typeRate(t),
+    };
+  }
+  function workSpan(w) {
+    if (w.mode === 'time') {
+      const sp = calcSpan(w.start, w.end, w.breaks.filter(b => b[0] && b[1]));
+      if (sp) return sp;
+    }
+    const length = num(w.h);
+    return { length, brk: Math.min(num(w.b), length), night: num(w.n) };
+  }
+  // Что в этом дне отличается от типа смены
+  function overridesFrom(t, w) {
+    const o = {};
+    if (w.mode !== (t.start && t.end ? 'time' : 'dur')) o.m = w.mode;
+    if (w.mode === 'time') {
+      if (w.start !== t.start) o.s = w.start;
+      if (w.end !== t.end) o.e = w.end;
+      const br = w.breaks.filter(b => b[0] && b[1]).map(b => [b[0], b[1]]);
+      if (JSON.stringify(br) !== JSON.stringify(t.breaks || [])) o.br = br;
+    } else {
+      if (num(w.h) !== num(t.hours)) o.h = num(w.h);
+      if (num(w.b) !== num(t.brk)) o.b = num(w.b);
+      if (num(w.n) !== num(t.night)) o.n = num(w.n);
+    }
+    if (String(w.rate).trim() !== '' && num(w.rate) !== w.rateDefault) o.r = num(w.rate);
+    return o;
+  }
+  // Записать время, перерывы и ставку в тип смены
+  function applyToType(t, w, blankRateClears) {
+    if (w.mode === 'time') {
+      t.start = w.start; t.end = w.end;
+      t.breaks = w.breaks.filter(b => b[0] && b[1]).map(b => [b[0], b[1]]);
+    } else { delete t.start; delete t.end; delete t.breaks; }
+    const sp = workSpan(w);
+    t.hours = sp.length; t.brk = sp.brk; t.night = sp.night;
+    const r = String(w.rate).trim();
+    if (r !== '' && num(r) > 0 && num(r) !== num(S.settings.rate)) t.rate = num(r);
+    else if (r !== '' || blankRateClears) delete t.rate;
+  }
+  function nextBreak(w) {
+    const a = mins(w.start) ?? 480, b = mins(w.end) ?? 1200;
+    const len = ((b - a + 1440) % 1440) || 1440;
+    const last = w.breaks.length ? mins(w.breaks[w.breaks.length - 1][1]) : null;
+    const s0 = last != null ? last + 60 : a + Math.round(len / 2 / 30) * 30;
+    return [hm(s0), hm(s0 + 30)];
+  }
+  function workCardHtml(w, rateLabel) {
+    return `<section class="pane" id="wc">
+      <div class="pane-head"><span class="pane-ico">${ICON.clock}</span><b>Время и ставка</b>
+        <span class="seg" id="wc-mode"><button data-v="time">Время</button><button data-v="dur">Часы</button></span></div>
+      <div class="stack" id="wc-body"></div>
+      <label class="field">${rateLabel}<span class="inp-unit"><input id="wc-r" inputmode="decimal" placeholder="${esc(fmtNum(w.rateDefault))}" value="${esc(w.rate)}"><i>₸</i></span></label>
+      <div class="pane-foot" id="wc-foot"></div>
+    </section>`;
+  }
+  function bindWorkCard(root, w, onChange) {
+    const body = root.querySelector('#wc-body');
+    const draw = () => {
+      root.querySelectorAll('#wc-mode button').forEach(b => b.classList.toggle('on', b.dataset.v === w.mode));
+      if (w.mode === 'time') {
+        body.innerHTML = `<div class="fields2">
+            <label class="field">Начало<input type="time" id="wc-s" value="${esc(w.start)}"></label>
+            <label class="field">Конец<input type="time" id="wc-e" value="${esc(w.end)}"></label></div>
+          <div class="breaks">
+            <div class="breaks-head"><span>Перерывы без оплаты</span><b id="wc-brk"></b></div>
+            ${w.breaks.map((b, i) => `<div class="brow" data-i="${i}">
+              <input type="time" data-k="0" value="${esc(b[0])}" aria-label="Начало перерыва"><span>–</span>
+              <input type="time" data-k="1" value="${esc(b[1])}" aria-label="Конец перерыва">
+              <button class="x" data-delbr aria-label="Удалить перерыв">×</button></div>`).join('')}
+            <button class="addline" id="wc-addbr">+ Добавить перерыв</button>
+          </div>`;
+      } else {
+        body.innerHTML = `<div class="fields3">
+          <label class="field">Смена, ч<input id="wc-h" inputmode="decimal" value="${esc(w.h)}"></label>
+          <label class="field">Без оплаты<input id="wc-b" inputmode="decimal" value="${esc(w.b)}"></label>
+          <label class="field">Ночных<input id="wc-n" inputmode="decimal" value="${esc(w.n)}"></label></div>`;
+      }
+      brkLabel();
+    };
+    const brkLabel = () => {
+      const el = root.querySelector('#wc-brk');
+      if (el) { const sp = workSpan(w); el.textContent = sp.brk ? fmtDur(sp.brk) : 'нет'; }
+    };
+    const onInput = ev => {
+      const i = ev.target;
+      if (i.id === 'wc-s') w.start = i.value;
+      else if (i.id === 'wc-e') w.end = i.value;
+      else if (i.id === 'wc-h') w.h = i.value;
+      else if (i.id === 'wc-b') w.b = i.value;
+      else if (i.id === 'wc-n') w.n = i.value;
+      else if (i.dataset.k) w.breaks[+i.closest('.brow').dataset.i][+i.dataset.k] = i.value;
+      else return;
+      brkLabel(); onChange();
+    };
+    body.addEventListener('input', onInput);
+    body.addEventListener('change', onInput);
+    body.addEventListener('click', ev => {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      if (b.id === 'wc-addbr') w.breaks.push(nextBreak(w));
+      else if ('delbr' in b.dataset) w.breaks.splice(+b.closest('.brow').dataset.i, 1);
+      else return;
+      draw(); onChange();
+    });
+    root.querySelector('#wc-mode').addEventListener('click', ev => {
+      const b = ev.target.closest('button');
+      if (!b || b.dataset.v === w.mode) return;
+      if (b.dataset.v === 'dur') { const sp = workSpan(w); w.h = fmtNum(sp.length); w.b = fmtNum(sp.brk); w.n = fmtNum(sp.night); }
+      w.mode = b.dataset.v;
+      draw(); onChange();
+    });
+    root.querySelector('#wc-r').addEventListener('input', ev => { w.rate = ev.target.value; onChange(); });
+    draw();
+  }
+  const setWorkFoot = (root, c) => {
+    const f = root.querySelector('#wc-foot');
+    if (f) f.innerHTML = `<span>${fmtH(c.hours)} ч × ${fmtMoney(c.rate)}${c.night ? `<small>из них ночных ${fmtH(c.night)} ч</small>` : ''}</span><b>${fmtMoney(c.base)}</b>`;
+  };
+
   /* ---------- День ---------- */
   function openDay(k) {
-    const e = S.days[k] || null;
+    const e0 = S.days[k] || null;
     const dt = parseKey(k);
-    const hol = holidayName(k);
-    let sel = e && typeById(e.t) ? e.t : null;
-    const draft = { h: e?.h, b: e?.b, n: e?.n, x: e?.x ?? '', note: e?.note || '' };
+    let sel = e0 && typeById(e0.t) ? e0.t : null;
+    let w = null;
+    const xs = (Array.isArray(e0?.xs) ? e0.xs : num(e0?.x) ? [{ n: 'Доплата', a: num(e0.x) }] : [])
+      .map(x => ({ n: x.n || '', a: fmtNum(Math.abs(num(x.a))), neg: num(x.a) < 0 }));
+    let note = e0?.note || '';
     const holDefault = !!(HOLIDAYS_DATED[k] || HOLIDAYS[k.slice(5)]);
-    let holOn = !!hol;
+    let holOn = !!holidayName(k);
     const holOverride = () => holOn === holDefault ? undefined : holOn;
+    const hname = holidayName(k);
 
-    openSheet(`${head(`${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]}`, `${WD_FULL[(dt.getDay() + 6) % 7]}${hol ? ' · ' + esc(hol) : ''}`)}
-      <div class="chips" id="d-types"></div>
-      <div class="stack" id="d-fields"></div>
-      <div class="group"><label class="line"><span>Праздничный день<small>оплата ×${esc(fmtH(num(S.settings.holidayMult)))}${holDefault ? '' : ' — отметьте, если день объявлен праздником'}</small></span><span class="toggle"><input type="checkbox" id="d-hol"${holOn ? ' checked' : ''}><i></i></span></label></div>
-      <div class="row-btns"><button class="btn" id="d-clear"${e ? '' : ' disabled'}>Очистить</button><button class="btn primary" id="d-save">Сохранить</button></div>`, {
+    openSheet(`${head(`${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`, `${WD_FULL[(dt.getDay() + 6) % 7]}${hname ? ' · ' + esc(hname) : ''}`)}
+      <div class="chips one" id="d-types"></div>
+      <div class="stack gap14" id="d-work"></div>
+      <section class="pane" id="d-add">
+        <div class="pane-head"><span class="pane-ico">${ICON.coins}</span><b>Надбавки и доплаты</b></div>
+        <div class="rows" id="d-auto"></div>
+        <label class="line flat" id="d-holline"><span>Праздничный день<small id="d-holsub"></small></span><span class="toggle"><input type="checkbox" id="d-hol"${holOn ? ' checked' : ''}><i></i></span></label>
+        <div class="stack" id="d-xs"></div>
+        <button class="addline" id="d-addx">+ Доплата или вычет</button>
+      </section>
+      <label class="field" id="d-noteline">Заметка<textarea id="d-note" rows="2" placeholder="Подмена, переработка, кто менял…">${esc(note)}</textarea></label>
+      <div class="stack" id="d-actions"></div>
+      <div class="sheet-foot">
+        <div class="foot-stats"><span><small>Оплачено</small><b id="f-h">—</b></span><span><small>За день</small><b id="f-sum">0 ₸</b></span></div>
+        <button class="btn primary" id="d-save">Сохранить</button>
+      </div>`, {
       onMount(api) {
         const root = api.el;
-        const renderTypes = () => {
-          root.querySelector('#d-types').innerHTML =
-            S.types.map(t => `<button class="chip${sel === t.id ? ' on' : ''}" data-t="${esc(t.id)}">${swatch(t)}${esc(t.name)}</button>`).join('') +
-            `<button class="chip erase${!sel ? ' on' : ''}" data-t=""><span class="sw">—</span>Выходной</button>`;
-        };
         const entry = () => {
           const t = typeById(sel);
           if (!t) return null;
           const out = { t: sel };
-          if (t.work) {
-            if (draft.h != null && String(draft.h).trim() !== '' && num(draft.h) !== num(t.hours)) out.h = num(draft.h);
-            if (draft.b != null && String(draft.b).trim() !== '' && num(draft.b) !== num(t.brk)) out.b = num(draft.b);
-            if (draft.n != null && String(draft.n).trim() !== '' && num(draft.n) !== num(t.night)) out.n = num(draft.n);
-          }
-          if (num(draft.x)) out.x = num(draft.x);
-          if (draft.note.trim()) out.note = draft.note.trim();
+          if (t.work && w) Object.assign(out, overridesFrom(t, w));
+          const list = xs.filter(x => num(x.a)).map(x => ({ n: x.n.trim(), a: (x.neg ? -1 : 1) * Math.abs(num(x.a)) }));
+          if (list.length) out.xs = list;
+          if (note.trim()) out.note = note.trim();
           return out;
         };
-        const updTotal = () => {
-          const box = root.querySelector('#d-total');
-          if (!box) return;
+        const calc = () => {
           const keep = S.hol[k];
           if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
           const c = dayCalc(k, entry());
           if (keep === undefined) delete S.hol[k]; else S.hol[k] = keep;
-          box.innerHTML = `<span>За этот день${c && c.t.work ? ` · ${fmtH(c.hours)} ч оплачено` : ''}</span><b>${fmtMoney(c ? c.total : 0)}</b>`;
+          return c;
         };
-        const renderFields = () => {
+        const renderTypes = () => {
+          const row = root.querySelector('#d-types');
+          row.innerHTML = S.types.map(t => `<button class="chip${sel === t.id ? ' on' : ''}" data-t="${esc(t.id)}">${swatch(t)}${esc(t.name)}</button>`).join('') +
+            `<button class="chip erase${!sel ? ' on' : ''}" data-t=""><span class="sw">—</span>Выходной</button>`;
+          requestAnimationFrame(() => {
+            fitChips(row);
+            const on = row.querySelector('.on');
+            if (on && (on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth || on.offsetLeft < row.scrollLeft)) row.scrollLeft = on.offsetLeft;
+          });
+        };
+        const renderWork = () => {
           const t = typeById(sel);
-          const f = root.querySelector('#d-fields');
-          if (!t) { f.innerHTML = ''; return; }
-          f.innerHTML = `
-            ${t.work && timeOf(t) ? `<p class="hint">По графику ${timeOf(t)}</p>` : ''}
-            ${t.work ? `<div class="fields3">
-              <label class="field">Смена, ч<input id="d-h" inputmode="decimal" value="${esc(draft.h ?? t.hours)}"></label>
-              <label class="field">Без оплаты<input id="d-b" inputmode="decimal" value="${esc(draft.b ?? (t.brk || 0))}"></label>
-              <label class="field">Ночных<input id="d-n" inputmode="decimal" value="${esc(draft.n ?? t.night)}"></label>
-            </div>` : ''}
-            <label class="field">Разовая доплата, ₸<input id="d-x" inputmode="decimal" placeholder="0" value="${esc(draft.x)}"></label>
-            <label class="field">Заметка<textarea id="d-note" rows="2" placeholder="Подмена, переработка, кто менял…">${esc(draft.note)}</textarea></label>
-            <div class="day-total" id="d-total"></div>`;
-          const bind = (id, key) => { const i = f.querySelector(id); if (i) i.addEventListener('input', () => { draft[key] = i.value; updTotal(); }); };
-          bind('#d-h', 'h'); bind('#d-b', 'b'); bind('#d-n', 'n'); bind('#d-x', 'x'); bind('#d-note', 'note');
-          updTotal();
+          const box = root.querySelector('#d-work');
+          w = t && t.work ? workState(t, sel === e0?.t ? e0 : null) : null;
+          box.innerHTML = w ? workCardHtml(w, `Ставка в час${num(t.rate) > 0 ? ` (у типа ${fmtMoney(t.rate)})` : ''}`) : '';
+          if (w) bindWorkCard(box, w, update);
+          root.querySelector('#d-add').hidden = !t;
+          root.querySelector('#d-holline').hidden = !(t && t.work);
+          root.querySelector('#d-noteline').hidden = !t;
         };
+        const renderXs = () => {
+          root.querySelector('#d-xs').innerHTML = xs.map((x, i) => `<div class="xrow" data-i="${i}">
+            <button class="sign${x.neg ? ' neg' : ''}" data-sign aria-label="${x.neg ? 'Вычет' : 'Доплата'}">${x.neg ? '−' : '+'}</button>
+            <input data-f="n" value="${esc(x.n)}" placeholder="${x.neg ? 'Вычет' : 'Премия, переработка'}" aria-label="Название">
+            <span class="inp-unit"><input data-f="a" inputmode="decimal" value="${esc(x.a)}" placeholder="0" aria-label="Сумма"><i>₸</i></span>
+            <button class="x" data-delx aria-label="Удалить">×</button></div>`).join('');
+        };
+        const update = () => {
+          const t = typeById(sel);
+          const c = calc();
+          if (c && w) setWorkFoot(root, c);
+          // автоматические надбавки этого дня
+          const rows = [];
+          if (c && c.base) {
+            for (const b of S.settings.bonuses) if (b.kind === 'pct' && num(b.value)) rows.push(`<div class="row"><span>${esc(b.name)}<small>${fmtH(num(b.value))}% от ставки</small></span><b>+${fmtMoney(c.base * num(b.value) / 100)}</b></div>`);
+            if (c.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(S.settings.nightPct))}%<small>${fmtH(c.night)} ч</small></span><b>+${fmtMoney(c.nightPay)}</b></div>`);
+          }
+          const auto = root.querySelector('#d-auto');
+          auto.innerHTML = rows.join('');
+          auto.hidden = !rows.length;
+          root.querySelector('#d-holsub').textContent = holOn
+            ? (c && c.hol ? `×${fmtH(num(S.settings.holidayMult))} · +${fmtMoney(c.hol)}` : `×${fmtH(num(S.settings.holidayMult))}`)
+            : `оплата ×${fmtH(num(S.settings.holidayMult))}, если день праздничный`;
+          root.querySelector('#f-h').textContent = c && t.work ? `${fmtH(c.hours)} ч` : '—';
+          root.querySelector('#f-sum').textContent = fmtMoney(c ? c.total : 0);
+          // действия
+          const ov = t && t.work && w ? overridesFrom(t, w) : {};
+          const acts = [];
+          if (Object.keys(ov).length) acts.push(`<button class="btn soft" id="d-apply">Сделать так для всех «${esc(t.name)}»</button>`);
+          if (e0) acts.push(`<button class="btn ghost" id="d-clear">Очистить день</button>`);
+          root.querySelector('#d-actions').innerHTML = acts.join('');
+        };
+
         root.querySelector('#d-types').addEventListener('click', ev => {
           const b = ev.target.closest('[data-t]');
           if (!b) return;
-          if ((b.dataset.t || null) !== sel) { draft.h = undefined; draft.b = undefined; draft.n = undefined; }
           sel = b.dataset.t || null;
-          renderTypes(); renderFields();
+          renderTypes(); renderWork(); update();
+        });
+        root.querySelector('#d-hol').addEventListener('change', ev => { holOn = ev.target.checked; update(); });
+        root.querySelector('#d-note').addEventListener('input', ev => { note = ev.target.value; });
+        const xbox = root.querySelector('#d-xs');
+        xbox.addEventListener('input', ev => {
+          const row = ev.target.closest('.xrow'); if (!row) return;
+          xs[+row.dataset.i][ev.target.dataset.f] = ev.target.value;
+          update();
+        });
+        xbox.addEventListener('click', ev => {
+          const b = ev.target.closest('button'); if (!b) return;
+          const i = +b.closest('.xrow').dataset.i;
+          if ('delx' in b.dataset) xs.splice(i, 1);
+          else if ('sign' in b.dataset) xs[i].neg = !xs[i].neg;
+          renderXs(); update();
+        });
+        root.querySelector('#d-addx').onclick = () => {
+          xs.push({ n: '', a: '', neg: false });
+          renderXs(); update();
+          const ins = xbox.querySelectorAll('.xrow:last-child input');
+          if (ins[0]) ins[0].focus();
+        };
+        root.querySelector('#d-actions').addEventListener('click', async ev => {
+          const b = ev.target.closest('button'); if (!b) return;
+          if (b.id === 'd-clear') { pushUndo(); delete S.days[k]; save(); render(); api.close(); return; }
+          if (b.id === 'd-apply') {
+            const t = typeById(sel);
+            if (!await ask(`Записать время, перерывы и ставку в тип «${t.name}»? Так будет у всех смен этого типа, кроме дней, которые вы меняли отдельно.`, 'Записать', false)) return;
+            applyToType(t, w, false);
+            w.rateDefault = typeRate(t); if (num(w.rate) === w.rateDefault) w.rate = '';
+            save(); render(); renderWork(); update();
+            toast(`Тип «${t.name}» обновлён`);
+          }
         });
         root.querySelector('#d-save').onclick = () => {
           pushUndo();
@@ -558,11 +835,7 @@
           if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
           save(); render(); api.close();
         };
-        root.querySelector('#d-clear').onclick = () => {
-          pushUndo(); delete S.days[k]; save(); render(); api.close();
-        };
-        root.querySelector('#d-hol').addEventListener('change', ev => { holOn = ev.target.checked; updTotal(); });
-        renderTypes(); renderFields();
+        renderTypes(); renderWork(); renderXs(); update();
       },
     });
   }
@@ -834,28 +1107,21 @@
 
   function openType(id, done) {
     const isNew = !id;
-    const t = isNew ? { id: uid(), code: '', name: '', hours: 12, brk: 1, night: 0, color: COLORS[S.types.length % COLORS.length], work: true } : { ...typeById(id) };
+    const t = isNew
+      ? { id: uid(), code: '', name: '', start: '08:00', end: '20:00', breaks: [], hours: 12, brk: 0, night: 0, color: COLORS[S.types.length % COLORS.length], work: true }
+      : JSON.parse(JSON.stringify(typeById(id)));
+    const w = workState(t, null);
+    w.rate = num(t.rate) > 0 ? fmtNum(t.rate) : '';
+    w.rateDefault = num(S.settings.rate);
     openSheet(`${head(isNew ? 'Новый тип смены' : esc(t.name))}
       <div class="fields2">
-        <label class="field">Название<input id="t-name" value="${esc(t.name)}" placeholder="Сутки"></label>
+        <label class="field">Название<input id="t-name" value="${esc(t.name)}" placeholder="Смена"></label>
         <label class="field">Код в клетке<input id="t-code" value="${esc(t.code)}" maxlength="3" placeholder="С"></label>
       </div>
       <div class="group">
         <label class="line"><span>Рабочая смена<small>выключите для отпуска, больничного</small></span><span class="toggle"><input type="checkbox" id="t-work"${t.work ? ' checked' : ''}><i></i></span></label>
       </div>
-      <div class="stack" id="t-workfields">
-        <div class="fields2">
-          <label class="field">Начало<input type="time" id="t-start" value="${esc(t.start || '')}"></label>
-          <label class="field">Конец<input type="time" id="t-end" value="${esc(t.end || '')}"></label>
-        </div>
-        <div class="fields3">
-          <label class="field">Смена, ч<input id="t-hours" inputmode="decimal" value="${esc(t.hours)}"></label>
-          <label class="field">Без оплаты<input id="t-brk" inputmode="decimal" value="${esc(t.brk || 0)}"></label>
-          <label class="field">Ночных<input id="t-night" inputmode="decimal" value="${esc(t.night)}"></label>
-        </div>
-        <p class="hint">«Без оплаты» — обед и перерывы, которые не оплачиваются. Ночные считаются только из оплаченных часов.</p>
-        <label class="field">Своя ставка, ₸/ч<input id="t-rate" inputmode="decimal" value="${esc(t.rate || '')}" placeholder="как в настройках (${esc(S.settings.rate)} ₸)"></label>
-      </div>
+      <div id="t-workfields">${workCardHtml(w, 'Своя ставка в час (пусто — как в настройках)')}</div>
       <h3>Цвет</h3>
       <div class="colors" id="t-colors">${COLORS.map(c => `<button style="--c:${c}" data-c="${c}" class="${t.color === c ? 'on' : ''}" aria-label="Цвет ${c}"></button>`).join('')}</div>
       <div class="row-btns">${isNew ? '' : '<button class="btn danger" id="t-del">Удалить</button>'}<button class="btn primary" id="t-save">Сохранить</button></div>`, {
@@ -863,16 +1129,15 @@
         const r = api.el;
         const wf = r.querySelector('#t-workfields');
         const work = r.querySelector('#t-work');
+        const foot = () => {
+          const sp = workSpan(w);
+          const rate = String(w.rate).trim() !== '' ? num(w.rate) : w.rateDefault;
+          const hours = Math.max(0, sp.length - sp.brk);
+          setWorkFoot(r, { hours, night: Math.min(sp.night, hours), rate, base: hours * rate });
+        };
+        bindWorkCard(wf, w, foot); foot();
         const sync = () => { wf.hidden = !work.checked; };
         work.addEventListener('change', sync); sync();
-        const onTime = () => {
-          const sp = spanOf(r.querySelector('#t-start').value, r.querySelector('#t-end').value);
-          if (!sp) return;
-          r.querySelector('#t-hours').value = fmtH(sp.hours).replace(/\s/g, '');
-          r.querySelector('#t-night').value = fmtH(sp.night).replace(/\s/g, '');
-        };
-        r.querySelector('#t-start').addEventListener('change', onTime);
-        r.querySelector('#t-end').addEventListener('change', onTime);
         r.querySelector('#t-colors').addEventListener('click', ev => {
           const b = ev.target.closest('[data-c]'); if (!b) return;
           t.color = b.dataset.c;
@@ -882,13 +1147,7 @@
           t.name = r.querySelector('#t-name').value.trim() || 'Смена';
           t.code = (r.querySelector('#t-code').value.trim() || t.name.slice(0, 1)).toUpperCase().slice(0, 3);
           t.work = work.checked;
-          t.hours = num(r.querySelector('#t-hours').value);
-          t.night = num(r.querySelector('#t-night').value);
-          t.brk = num(r.querySelector('#t-brk').value);
-          const st0 = r.querySelector('#t-start').value, en0 = r.querySelector('#t-end').value;
-          if (st0 && en0) { t.start = st0; t.end = en0; } else { delete t.start; delete t.end; }
-          const rate = num(r.querySelector('#t-rate').value);
-          if (rate > 0) t.rate = rate; else delete t.rate;
+          if (t.work) applyToType(t, w, true);
           if (isNew) S.types.push(t); else S.types[S.types.findIndex(x => x.id === t.id)] = t;
           api.close(); done();
         };

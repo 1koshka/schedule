@@ -304,9 +304,65 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 }
 #s-tax { gap: 14px; }
 .fields3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-/* Строка смен под календарём: прокрутка без обрезанных кнопок по краю (ширину подгоняет fitChips) */
-.paint .chips { margin: 0; padding: 0; gap: 5px; scroll-snap-type: x mandatory; }
-.paint .chip { height: 36px; padding: 0 8px 0 4px; gap: 5px; font-size: 13px; justify-content: center; scroll-snap-align: start; }
-.paint .chip .sw { min-width: 24px; height: 24px; font-size: 10.5px; }
+/* Строка смен в одну линию: прокрутка без обрезанных кнопок по краю (ширину подгоняет fitChips) */
+.chips.one, .sheet .chips.one { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; margin: 0; padding: 0; gap: 5px; scroll-snap-type: x mandatory; }
+.chips.one .chip { height: 36px; padding: 0 8px 0 4px; gap: 5px; font-size: 13px; justify-content: center; scroll-snap-align: start; }
+.chips.one .chip .sw { min-width: 24px; height: 24px; font-size: 10.5px; }
 /* Полоса под статус-баром iPhone: содержимое не просвечивает под часами при прокрутке */
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+
+/* Карточка дня */
+.gap14 { gap: 14px; }
+.pane { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.pane[hidden] { display: none; }
+.pane-head { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.pane-head b { font-size: 16px; font-weight: 800; margin-right: auto; }
+.pane-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); }
+.pane-ico svg { width: 20px; height: 20px; }
+.pane .field input, .pane .field textarea { background: var(--bg); }
+.pane-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-weight: 700; font-size: 14px; }
+.pane-foot small { display: block; font-size: 12px; font-weight: 600; }
+.pane-foot b { color: var(--fg); font-size: 16px; white-space: nowrap; }
+.pane .rows .row { padding: 6px 0; }
+.pane .rows .row b { color: var(--good); }
+.line.flat { padding: 0; min-height: 40px; }
+.breaks { display: flex; flex-direction: column; gap: 8px; }
+.breaks-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--muted); }
+.breaks-head b { color: var(--fg); }
+.brow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.brow > span { color: var(--muted); font-weight: 700; }
+.brow input, .xrow input, .inp-unit input {
+  width: 100%; min-width: 0; font: inherit; font-size: 16px; font-weight: 700; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+}
+.x { width: 32px; height: 32px; border-radius: 9px; color: var(--muted); font-size: 20px; }
+.pane .addline { padding: 4px 0; }
+.inp-unit { position: relative; display: block; }
+.inp-unit input { padding-right: 30px; }
+.inp-unit i { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--muted); font-weight: 700; pointer-events: none; }
+.xrow { display: grid; grid-template-columns: 40px minmax(0, 1fr) 112px 32px; gap: 8px; align-items: center; }
+.sign { width: 40px; height: 42px; border-radius: 12px; font-size: 20px; font-weight: 800; background: color-mix(in srgb, var(--good) 18%, var(--bg)); color: var(--good); }
+.sign.neg { background: color-mix(in srgb, var(--bad) 18%, var(--bg)); color: var(--bad); }
+.btn.soft { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); }
+.btn.ghost { background: transparent; color: var(--muted); height: 40px; }
+input[type="time"] { -webkit-appearance: none; appearance: none; min-height: 44px; text-align: left; }
+input[type="time"]::-webkit-date-and-time-value { text-align: left; }
+
+/* Закреплённый низ листа: итог дня и «Сохранить» */
+.sheet.has-foot { padding-bottom: 0; }
+.sheet-foot {
+  position: sticky; bottom: 0; z-index: 2; flex: none;
+  margin: 0 calc(-1 * max(18px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(18px, env(safe-area-inset-left, 0px)));
+  padding: 12px max(18px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
+  background: var(--bg); border-top: 1px solid var(--line);
+  display: flex; align-items: center; gap: 14px;
+}
+.foot-stats { display: flex; gap: 20px; margin-right: auto; min-width: 0; }
+.foot-stats span { display: flex; flex-direction: column; min-width: 0; }
+.foot-stats small { font-size: 11.5px; font-weight: 800; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.foot-stats b { font-size: 20px; font-weight: 800; white-space: nowrap; }
+.sheet-foot .btn { flex: none; padding: 0 24px; }
+@media (max-width: 370px) { .foot-stats { gap: 12px; } .foot-stats b { font-size: 17px; } .sheet-foot .btn { padding: 0 16px; } .xrow { grid-template-columns: 36px minmax(0, 1fr) 92px 28px; } }
+.sheet > * { flex-shrink: 0; }
+[hidden] { display: none !important; }
+.chips.one.has-tail::after { content: ""; flex: 0 0 var(--tail); }
