@@ -35,6 +35,17 @@
   const fmtMoney = n => nf0.format(Math.round(n)) + ' ₸';
   const fmtK = n => n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace('.', ',').replace(/,0$/, '') + 'к' : String(Math.round(n));
   const plural = (n, f) => { const a = Math.abs(n) % 100, b = a % 10; return f[a > 10 && a < 20 ? 2 : b === 1 ? 0 : b >= 2 && b <= 4 ? 1 : 2]; };
+  // Время смены «ЧЧ:ММ»: длительность и ночные часы (22:00–06:00)
+  const mins = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  function spanOf(start, end) {
+    const a = mins(start), b = mins(end);
+    if (a == null || b == null) return null;
+    const len = ((b - a + 1440) % 1440) || 1440;
+    let night = 0;
+    for (let i = 0; i < len; i++) { const t = (a + i) % 1440; if (t >= 1320 || t < 360) night++; }
+    return { hours: len / 60, night: night / 60 };
+  }
+  const timeOf = t => t.start && t.end ? `${t.start}–${t.end}` : '';
   const holidayName = k => {
     const o = S.hol && S.hol[k];
     if (o === false) return null;
@@ -44,7 +55,7 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 3,
+      v: 4,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
@@ -52,9 +63,9 @@
         bonuses: [{ id: uid(), name: 'Надбавка', kind: 'pct', value: 10 }],
       },
       types: [
-        { id: 's', code: 'С', name: 'Смена', hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
-        { id: 'd', code: 'Д', name: 'День', hours: 12, brk: 1, night: 0, color: '#5aa2f0', work: true },
-        { id: 'n', code: 'Н', name: 'Ночь', hours: 12, brk: 1, night: 8, color: '#8f7cf0', work: true },
+        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
+        { id: 'd', code: 'Д', name: 'День', start: '08:00', end: '20:00', hours: 12, brk: 1, night: 0, color: '#5aa2f0', work: true },
+        { id: 'n', code: 'Н', name: 'Ночь', start: '20:00', end: '08:00', hours: 12, brk: 1, night: 8, color: '#8f7cf0', work: true },
         { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#e9a23b', work: false },
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#e46a6a', work: false },
       ],
@@ -86,8 +97,12 @@
         return t;
       });
     }
+    if (!d.v || d.v < 4) { // время смены: дневная 08:00–20:00
+      const times = { s: ['08:00', '20:00'], d: ['08:00', '20:00'], n: ['20:00', '08:00'] };
+      types = types.map(t => times[t.id] && !t.start && num(t.hours) === 12 ? { ...t, start: times[t.id][0], end: times[t.id][1] } : t);
+    }
     return {
-      v: 3,
+      v: 4,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
@@ -491,6 +506,7 @@
           const f = root.querySelector('#d-fields');
           if (!t) { f.innerHTML = ''; return; }
           f.innerHTML = `
+            ${t.work && timeOf(t) ? `<p class="hint">По графику ${timeOf(t)}</p>` : ''}
             ${t.work ? `<div class="fields3">
               <label class="field">Смена, ч<input id="d-h" inputmode="decimal" value="${esc(draft.h ?? t.hours)}"></label>
               <label class="field">Без оплаты<input id="d-b" inputmode="decimal" value="${esc(draft.b ?? (t.brk || 0))}"></label>
@@ -599,7 +615,7 @@
             `<button class="chip${st.preset === p.id ? ' on' : ''}" data-p="${p.id}" style="padding-left:12px">${esc(p.label)}</button>`).join('');
           const usesW = st.preset !== 'custom' && presets.find(p => p.id === st.preset).seq.includes('W');
           root.querySelector('#a-work').innerHTML = usesW ? `<div class="stack"><h3>Смена</h3><div class="chips">${wt.map(t =>
-            `<button class="chip${st.work === t.id ? ' on' : ''}" data-w="${esc(t.id)}">${swatch(t)}${esc(t.name)} · ${fmtH(num(t.hours))} ч</button>`).join('')}</div></div>` : '';
+            `<button class="chip${st.work === t.id ? ' on' : ''}" data-w="${esc(t.id)}">${swatch(t)}${esc(t.name)} · ${timeOf(t) || fmtH(num(t.hours)) + ' ч'}</button>`).join('')}</div></div>` : '';
           const q = seq();
           root.querySelector('#a-seq').innerHTML = q.length ? q.map(id => {
             const t = typeById(id);
@@ -744,7 +760,7 @@
           root.querySelector('#s-types').innerHTML = S.types.map(t => `
             <button class="typerow" data-type="${esc(t.id)}">
               <span class="chip-sw">${swatch(t)}</span>
-              <span><b>${esc(t.name)}</b><small>${t.work ? `${fmtH(num(t.hours))} ч${num(t.brk) ? `, ${fmtH(num(t.brk))} ч без оплаты` : ''}${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtMoney(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
+              <span><b>${esc(t.name)}</b><small>${t.work ? `${timeOf(t) ? timeOf(t) + ' · ' : ''}${fmtH(num(t.hours))} ч${num(t.brk) ? `, ${fmtH(num(t.brk))} ч без оплаты` : ''}${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtMoney(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
             </button>`).join('') + '<button class="addline" data-type="">+ Новый тип смены</button>';
         };
@@ -790,6 +806,10 @@
         <label class="line"><span>Рабочая смена<small>выключите для отпуска, больничного</small></span><span class="toggle"><input type="checkbox" id="t-work"${t.work ? ' checked' : ''}><i></i></span></label>
       </div>
       <div class="stack" id="t-workfields">
+        <div class="fields2">
+          <label class="field">Начало<input type="time" id="t-start" value="${esc(t.start || '')}"></label>
+          <label class="field">Конец<input type="time" id="t-end" value="${esc(t.end || '')}"></label>
+        </div>
         <div class="fields3">
           <label class="field">Смена, ч<input id="t-hours" inputmode="decimal" value="${esc(t.hours)}"></label>
           <label class="field">Без оплаты<input id="t-brk" inputmode="decimal" value="${esc(t.brk || 0)}"></label>
@@ -807,6 +827,14 @@
         const work = r.querySelector('#t-work');
         const sync = () => { wf.hidden = !work.checked; };
         work.addEventListener('change', sync); sync();
+        const onTime = () => {
+          const sp = spanOf(r.querySelector('#t-start').value, r.querySelector('#t-end').value);
+          if (!sp) return;
+          r.querySelector('#t-hours').value = fmtH(sp.hours).replace(/\s/g, '');
+          r.querySelector('#t-night').value = fmtH(sp.night).replace(/\s/g, '');
+        };
+        r.querySelector('#t-start').addEventListener('change', onTime);
+        r.querySelector('#t-end').addEventListener('change', onTime);
         r.querySelector('#t-colors').addEventListener('click', ev => {
           const b = ev.target.closest('[data-c]'); if (!b) return;
           t.color = b.dataset.c;
@@ -819,6 +847,8 @@
           t.hours = num(r.querySelector('#t-hours').value);
           t.night = num(r.querySelector('#t-night').value);
           t.brk = num(r.querySelector('#t-brk').value);
+          const st0 = r.querySelector('#t-start').value, en0 = r.querySelector('#t-end').value;
+          if (st0 && en0) { t.start = st0; t.end = en0; } else { delete t.start; delete t.end; }
           const rate = num(r.querySelector('#t-rate').value);
           if (rate > 0) t.rate = rate; else delete t.rate;
           if (isNew) S.types.push(t); else S.types[S.types.findIndex(x => x.id === t.id)] = t;
