@@ -304,6 +304,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 }
 #s-tax { gap: 14px; }
 .fields3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-/* Все типы смен под календарём видны сразу: переносятся на вторую строку */
-.paint .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
-.chip.icon { padding: 0 6px; }
+/* Строка смен под календарём: прокрутка без обрезанных кнопок по краю (ширину подгоняет fitChips) */
+.paint .chips { margin: 0; padding: 0; gap: 5px; scroll-snap-type: x mandatory; }
+.paint .chip { height: 36px; padding: 0 8px 0 4px; gap: 5px; font-size: 13px; justify-content: center; scroll-snap-align: start; }
+.paint .chip .sw { min-width: 24px; height: 24px; font-size: 10.5px; }

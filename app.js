@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '7'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '8'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -251,12 +251,33 @@
     const chips = S.types.map(t =>
       `<button class="chip${paint === t.id ? ' on' : ''}" data-paint="${esc(t.id)}">${swatch(t)}${esc(t.name)}</button>`).join('');
     $('#paint-chips').innerHTML = chips +
-      `<button class="chip erase icon${paint === 'erase' ? ' on' : ''}" data-paint="erase" aria-label="Стереть" title="Стереть"><span class="sw">✕</span></button>`;
+      `<button class="chip erase${paint === 'erase' ? ' on' : ''}" data-paint="erase"><span class="sw">✕</span>Стереть</button>`;
+    fitChips();
     const t = typeById(paint);
     $('#paint-hint').textContent = paint === 'erase' ? 'Касайтесь дней, чтобы стереть. Можно вести пальцем'
       : t ? `Касайтесь дней — «${t.name}». Можно вести пальцем`
       : 'Нажмите на день или выберите смену и отмечайте касанием';
   }
+
+  // Строка смен прокручивается, но на экране только целые кнопки:
+  // сколько кнопок влезает целиком — столько растягиваем на всю ширину строки
+  function fitChips() {
+    const row = $('#paint-chips');
+    const chips = [...row.children];
+    if (!chips.length) return;
+    chips.forEach(c => { c.style.minWidth = ''; });
+    const W = row.clientWidth;
+    if (!W) return;
+    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const ws = chips.map(c => c.getBoundingClientRect().width);
+    let used = 0, k = 0;
+    while (k < ws.length && used + ws[k] + (k ? gap : 0) <= W + 0.5) { used += ws[k] + (k ? gap : 0); k++; }
+    if (k === ws.length || k === 0) return; // всё влезает или не влезает даже одна
+    const extra = (W - used) / k;
+    chips.forEach((c, i) => { c.style.minWidth = `${ws[i] + extra}px`; });
+  }
+  window.addEventListener('resize', () => fitChips());
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitChips());
 
   function diffHtml(a, b, f, pm) {
     const d = a - b;
