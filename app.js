@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '12'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '13'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -341,7 +341,6 @@
     const chips = [...row.children];
     if (!chips.length) return;
     chips.forEach(c => { c.style.minWidth = ''; });
-    row.classList.remove('has-tail');
     const W = row.clientWidth;
     if (!W) return;
     const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
@@ -351,19 +350,6 @@
     if (k === ws.length || k === 0) return; // всё влезает или не влезает даже одна
     const extra = (W - used) / k;
     chips.forEach((c, i) => { c.style.minWidth = `${ws[i] + extra}px`; });
-    // Хвост в конце строки, чтобы и в самом конце прокрутки слева не было обрезанной кнопки
-    const starts = [];
-    let x = 0;
-    ws.forEach((wd, i) => { starts.push(x); x += wd + extra + gap; });
-    const total = x - gap;
-    for (const s0 of starts) {
-      const tail = s0 + W - total - gap;
-      if (s0 >= total - W - 0.5 && tail >= 0) {
-        if (tail > 0.5) { row.style.setProperty('--tail', `${tail}px`); row.classList.add('has-tail'); }
-        break;
-      }
-      if (Math.abs(s0 - (total - W)) < 0.5) break;
-    }
   }
   window.addEventListener('resize', () => { fitChips(); document.querySelectorAll('.sheet .chips.one').forEach(r => fitChips(r)); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitChips());

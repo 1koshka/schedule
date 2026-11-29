@@ -365,5 +365,4 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 @media (max-width: 370px) { .foot-stats { gap: 12px; } .foot-stats b { font-size: 17px; } .sheet-foot .btn { padding: 0 16px; } .xrow { grid-template-columns: 36px minmax(0, 1fr) 92px 28px; } }
 .sheet > * { flex-shrink: 0; }
 [hidden] { display: none !important; }
-.chips.one.has-tail::after { content: ""; flex: 0 0 var(--tail); }
 .sheet > .btn { flex: none; }
