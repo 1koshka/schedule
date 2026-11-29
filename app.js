@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '11'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '12'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -90,7 +90,7 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 6,
+      v: 7,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
@@ -99,8 +99,6 @@
       },
       types: [
         { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
-        { id: 'd', code: 'Д', name: 'День', start: '08:00', end: '20:00', breaks: [['13:00', '14:00']], hours: 12, brk: 1, night: 0, color: '#5aa2f0', work: true },
-        { id: 'n', code: 'Н', name: 'Ночь', start: '20:00', end: '08:00', breaks: [['02:00', '03:00']], hours: 12, brk: 1, night: 7, color: '#8f7cf0', work: true },
         { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#e9a23b', work: false },
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#e46a6a', work: false },
       ],
@@ -161,8 +159,26 @@
         if ((e.h != null || e.b != null || e.n != null) && t && t.start && t.end) e.m = 'dur';
       }
     }
+    if (!d.v || d.v < 7) { // убираем встроенные «День» и «Ночь»: остаётся одна универсальная «Смена»
+      const main = types.find(t => t.id === 's');
+      const gone = types.filter(t => main && ((t.id === 'd' && t.name === 'День') || (t.id === 'n' && t.name === 'Ночь')));
+      for (const g of gone) {
+        for (const e of Object.values(days)) {
+          if (!e || e.t !== g.id) continue;
+          e.t = 's'; // отметка остаётся сменой, время и перерывы прежнего типа сохраняются как изменения дня
+          if (!e.m && g.start && g.end) {
+            if (e.s == null && g.start !== main.start) e.s = g.start;
+            if (e.e == null && g.end !== main.end) e.e = g.end;
+            if (e.br == null && JSON.stringify(g.breaks || []) !== JSON.stringify(main.breaks || [])) e.br = g.breaks || [];
+          }
+          if (num(g.rate) > 0 && e.r == null && num(g.rate) !== num(main.rate)) e.r = num(g.rate);
+        }
+      }
+      types = types.filter(t => !gone.includes(t));
+      if (settings.fillWork && !types.some(t => t.id === settings.fillWork)) delete settings.fillWork;
+    }
     return {
-      v: 6,
+      v: 7,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
@@ -923,7 +939,7 @@
           root.querySelector('#a-presets').innerHTML = presets.map(p =>
             `<button class="chip${st.preset === p.id ? ' on' : ''}" data-p="${p.id}" style="padding-left:12px">${esc(p.label)}</button>`).join('');
           const usesW = st.preset !== 'custom' && presets.find(p => p.id === st.preset).seq.includes('W');
-          root.querySelector('#a-work').innerHTML = usesW ? `<div class="stack"><h3>Смена</h3><div class="chips">${wt.map(t =>
+          root.querySelector('#a-work').innerHTML = usesW && wt.length > 1 ? `<div class="stack"><h3>Смена</h3><div class="chips">${wt.map(t =>
             `<button class="chip${st.work === t.id ? ' on' : ''}" data-w="${esc(t.id)}">${swatch(t)}${esc(t.name)} · ${timeOf(t) || fmtH(num(t.hours)) + ' ч'}</button>`).join('')}</div></div>` : '';
           const q = seq();
           root.querySelector('#a-seq').innerHTML = q.length ? q.map(id => {
