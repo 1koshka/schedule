@@ -366,3 +366,4 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .sheet > * { flex-shrink: 0; }
 [hidden] { display: none !important; }
 .chips.one.has-tail::after { content: ""; flex: 0 0 var(--tail); }
+.sheet > .btn { flex: none; }

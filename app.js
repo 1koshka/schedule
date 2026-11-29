@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '10'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '11'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -858,7 +858,7 @@
       work: (wt.find(t => t.id === 's') || wt[0] || {}).id,
       custom: [],
       start: keyOf(view.y, view.m, 1),
-      until: 'month',
+      until: S.settings.fillUntil || 'month', // запоминаем последний выбор
       overwrite: true,
     };
     const presets = PRESETS.filter(p => !p.needs || p.needs.every(typeById));
@@ -868,11 +868,19 @@
       const p = presets.find(x => x.id === st.preset);
       return p.seq.map(x => x === 'W' ? st.work : x);
     };
+    // «+N месяцев» — ровно N месяцев от первого дня: с 13 ноября на 3 месяца — по 12 февраля
     const endKey = () => {
       const s = parseKey(st.start);
-      const add = { month: 0, '3m': 2, '6m': 5, year: 11 - s.getMonth(), '12m': 11 }[st.until];
-      return keyOfDate(new Date(s.getFullYear(), s.getMonth() + add + 1, 0));
+      if (st.until === 'date') return st.endDate && st.endDate >= st.start ? st.endDate : st.start;
+      if (st.until === 'month') return keyOfDate(new Date(s.getFullYear(), s.getMonth() + 1, 0));
+      if (st.until === 'year') return keyOfDate(new Date(s.getFullYear(), 12, 0));
+      const n = { '1m': 1, '3m': 3, '6m': 6, '12m': 12 }[st.until];
+      const r = new Date(s.getFullYear(), s.getMonth() + n, 1);
+      r.setDate(Math.min(s.getDate(), new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate()));
+      r.setDate(r.getDate() - 1);
+      return keyOfDate(r);
     };
+    const fmtDay = k => { const d = parseKey(k); return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`; };
     const plan = () => {
       const q = seq();
       const out = { set: {}, del: [], count: 0 };
@@ -894,11 +902,13 @@
       <div id="a-builder"></div>
       <div class="group">
         <label class="line"><span>Первый день цикла<small>с него начнётся график</small></span><input type="date" id="a-start" class="date"></label>
-        <div class="line"><span>Заполнить до</span>
+        <div class="line"><span>Заполнить<small id="a-endtxt"></small></span>
           <select id="a-until" class="sel">
-            <option value="month">конца месяца</option><option value="3m">+3 месяца</option><option value="6m">+6 месяцев</option>
-            <option value="year">конца года</option><option value="12m">+12 месяцев</option>
+            <option value="month">до конца месяца</option><option value="1m">на 1 месяц</option><option value="3m">на 3 месяца</option>
+            <option value="6m">на 6 месяцев</option><option value="12m">на 12 месяцев</option><option value="year">до конца года</option>
+            <option value="date">до даты…</option>
           </select></div>
+        <label class="line" id="a-dateline" hidden><span>Последний день</span><input type="date" id="a-end" class="date"></label>
         <label class="line"><span>Заменять отмеченные дни<small>иначе заполнятся только пустые</small></span><span class="toggle"><input type="checkbox" id="a-over" checked><i></i></span></label>
       </div>
       <button class="btn primary" id="a-go">Заполнить</button>
@@ -908,6 +918,7 @@
         const startI = root.querySelector('#a-start');
         startI.value = st.start;
         const sel = root.querySelector('#a-until');
+        sel.value = st.until;
         const draw = () => {
           root.querySelector('#a-presets').innerHTML = presets.map(p =>
             `<button class="chip${st.preset === p.id ? ' on' : ''}" data-p="${p.id}" style="padding-left:12px">${esc(p.label)}</button>`).join('');
@@ -928,6 +939,8 @@
           const n = pl.count;
           go.textContent = n ? `Заполнить: ${n} ${plural(n, ['смена', 'смены', 'смен'])}` : 'Заполнить';
           go.disabled = !Object.keys(pl.set).length && !pl.del.length;
+          root.querySelector('#a-endtxt').textContent = `с ${fmtDay(st.start)} по ${fmtDay(endKey())}`;
+          root.querySelector('#a-dateline').hidden = st.until !== 'date';
         };
         root.addEventListener('click', ev => {
           const b = ev.target.closest('button');
@@ -940,7 +953,14 @@
           draw();
         });
         startI.addEventListener('change', () => { if (startI.value) { st.start = startI.value; draw(); } });
-        sel.addEventListener('change', () => { st.until = sel.value; draw(); });
+        sel.addEventListener('change', () => {
+          st.until = sel.value;
+          if (st.until !== 'date') { S.settings.fillUntil = st.until; save(); }
+          if (st.until === 'date' && !st.endDate) { st.endDate = endKey() === st.start ? keyOfDate(new Date(parseKey(st.start).getFullYear(), parseKey(st.start).getMonth() + 1, 0)) : endKey(); }
+          root.querySelector('#a-end').value = st.endDate || '';
+          draw();
+        });
+        root.querySelector('#a-end').addEventListener('change', ev => { if (ev.target.value) { st.endDate = ev.target.value; draw(); } });
         root.querySelector('#a-over').addEventListener('change', ev => { st.overwrite = ev.target.checked; draw(); });
         root.querySelector('#a-go').onclick = () => {
           const pl = plan();
@@ -951,7 +971,7 @@
           const s = parseKey(st.start);
           view.y = s.getFullYear(); view.m = s.getMonth();
           render(); api.close();
-          toast(`Отмечено: ${pl.count} ${plural(pl.count, ['смена', 'смены', 'смен'])}`, { label: 'Отменить', fn: undo });
+          toast(`Отмечено: ${pl.count} ${plural(pl.count, ['смена', 'смены', 'смен'])}, по ${fmtDay(endKey()).replace(/ \d{4}$/, '')}`, { label: 'Отменить', fn: undo });
         };
         root.querySelector('#a-clear').onclick = async () => {
           const prefix = `${view.y}-${pad(view.m + 1)}-`;
