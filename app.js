@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '13'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '14'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -991,8 +991,9 @@
   /* ---------- Настройки ---------- */
   function openSettings() {
     const st = S.settings;
-    const inputLine = (key, label, unit, sub = '') =>
-      `<label class="line"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="inp"><input data-s="${key}" inputmode="decimal" value="${esc(st[key])}"><span class="unit">${unit}</span></span></label>`;
+    // Число в настройках — в рамке, чтобы было видно, что его можно поменять; ширина под самое длинное значение
+    const inputLine = (key, label, unit, sub = '', ch = 4, id = '') =>
+      `<label class="line"${id ? ` id="${id}"` : ''}><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="inp"><input data-s="${key}" inputmode="decimal" style="width:${ch}ch" value="${esc(nf2.format(num(st[key])))}"><i>${unit}</i></span></label>`;
     const toggleLine = (key, label, sub = '') =>
       `<label class="line"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="toggle"><input type="checkbox" data-s="${key}"${st[key] ? ' checked' : ''}><i></i></span></label>`;
     const seg = (key, opts) => `<span class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${st[key] === v ? 'on' : ''}">${l}</button>`).join('')}</span>`;
@@ -1000,19 +1001,19 @@
     openSheet(`${head('Настройки')}
       <h3>Оплата</h3>
       <div class="group">
-        ${inputLine('rate', 'Ставка в час', '₸')}
-        ${inputLine('nightPct', 'Доплата за ночные', '%', 'часы с 22:00 до 6:00, по ТК РК не меньше 50%')}
+        ${inputLine('rate', 'Ставка в час', '₸', '', 5.5)}
+        ${inputLine('nightPct', 'Доплата за ночные', '%', 'с 22:00 до 6:00, по ТК РК от 50%', 3)}
         ${toggleLine('holidayOn', 'Праздники оплачиваются выше', 'праздничные дни РК')}
-        ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5')}
+        ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5', 3, 's-holmult')}
         ${toggleLine('ratesNet', 'Ставка — сумма на руки', 'налоги уже вычтены, приложение их не считает')}
       </div>
       <div class="stack" id="s-tax"${st.ratesNet ? ' hidden' : ''}>
       <h3>Удержания</h3>
       <div class="group">
-        ${inputLine('opvPct', 'ОПВ', '%', 'пенсионные взносы')}
-        ${inputLine('vosmsPct', 'ВОСМС', '%', 'взносы на медстрахование')}
-        ${inputLine('ipnPct', 'ИПН', '%')}
-        ${inputLine('deduction', 'Вычет в месяц', '₸', '30 МРП = 129 750 ₸. Поставьте 0, если вычет берёт другой работодатель')}
+        ${inputLine('opvPct', 'ОПВ', '%', 'пенсионные взносы', 3)}
+        ${inputLine('vosmsPct', 'ВОСМС', '%', 'взносы на медстрахование', 3)}
+        ${inputLine('ipnPct', 'ИПН', '%', '', 3)}
+        ${inputLine('deduction', 'Вычет в месяц', '₸', '30 МРП = 129 750 ₸. 0 — если вычет у другого работодателя', 7)}
         ${toggleLine('showNet', 'Показывать сумму на руки')}
       </div>
       </div>
@@ -1038,11 +1039,18 @@
       onMount(api) {
         const root = api.el;
         const changed = () => { save(); render(); };
+        const syncDeps = () => {
+          root.querySelector('#s-tax').hidden = !!st.ratesNet;
+          root.querySelector('#s-holmult').hidden = !st.holidayOn;
+        };
+        syncDeps();
+        // после ввода показываем число красиво: «1 170», «1,5»
+        root.querySelectorAll('.inp input').forEach(i => i.addEventListener('blur', () => { i.value = nf2.format(num(i.value)); }));
 
         root.querySelectorAll('input[data-s]').forEach(i => {
           i.addEventListener(i.type === 'checkbox' ? 'change' : 'input', () => {
             st[i.dataset.s] = i.type === 'checkbox' ? i.checked : num(i.value);
-            root.querySelector('#s-tax').hidden = !!st.ratesNet;
+            syncDeps();
             changed();
           });
         });
@@ -1054,30 +1062,19 @@
         }));
 
         const drawBonuses = () => {
-          const box = root.querySelector('#s-bonuses');
-          box.innerHTML = st.bonuses.map(b => `
-            <div class="bonus" data-id="${esc(b.id)}">
-              <input data-f="name" value="${esc(b.name)}" placeholder="Название" aria-label="Название">
-              <input data-f="value" class="val" inputmode="decimal" value="${esc(b.value)}" aria-label="Размер">
-              <span class="seg"><button data-k="pct" class="${b.kind === 'pct' ? 'on' : ''}">%</button><button data-k="fixed" class="${b.kind === 'fixed' ? 'on' : ''}">₸/мес</button></span>
-              <button class="x" data-del aria-label="Удалить">×</button>
-            </div>`).join('') + '<button class="addline" id="s-add-bonus">+ Добавить надбавку</button>';
+          const m = monthCalc(view.y, view.m);
+          root.querySelector('#s-bonuses').innerHTML = st.bonuses.map(b => {
+            const amt = (m.bonuses.find(x => x.id === b.id) || {}).amount || 0;
+            return `<button class="typerow" data-bonus="${esc(b.id)}">
+              <span class="chip-sw"><span class="sw" style="--c:var(--good)">${b.kind === 'pct' ? '%' : '₸'}</span></span>
+              <span><b>${esc(b.name || 'Без названия')}</b><small>${b.kind === 'pct' ? `${fmtH(num(b.value))}% от ставки` : `${fmtMoney(num(b.value))} в месяц`}${amt ? ` · за ${MONTHS[view.m].toLowerCase()} ${fmtMoney(amt)}` : ''}</small></span>
+              <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </button>`;
+          }).join('') + '<button class="addline" data-bonus="">+ Добавить надбавку или премию</button>';
         };
-        const bonusBox = root.querySelector('#s-bonuses');
-        bonusBox.addEventListener('input', ev => {
-          const row = ev.target.closest('.bonus'); if (!row) return;
-          const b = st.bonuses.find(x => x.id === row.dataset.id);
-          b[ev.target.dataset.f] = ev.target.dataset.f === 'value' ? num(ev.target.value) : ev.target.value;
-          changed();
-        });
-        bonusBox.addEventListener('click', ev => {
-          const btn = ev.target.closest('button'); if (!btn) return;
-          if (btn.id === 's-add-bonus') { st.bonuses.push({ id: uid(), name: 'Премия', kind: 'pct', value: 0 }); drawBonuses(); changed(); return; }
-          const row = btn.closest('.bonus'); if (!row) return;
-          const b = st.bonuses.find(x => x.id === row.dataset.id);
-          if ('del' in btn.dataset) st.bonuses = st.bonuses.filter(x => x !== b);
-          else if (btn.dataset.k) b.kind = btn.dataset.k;
-          drawBonuses(); changed();
+        root.querySelector('#s-bonuses').addEventListener('click', ev => {
+          const b = ev.target.closest('[data-bonus]'); if (!b) return;
+          openBonus(b.dataset.bonus || null, () => { drawBonuses(); changed(); });
         });
 
         const drawTypes = () => {
@@ -1123,6 +1120,48 @@
         };
 
         drawBonuses(); drawTypes();
+      },
+    });
+  }
+
+  function openBonus(id, done) {
+    const st = S.settings;
+    const isNew = !id;
+    const b = isNew ? { id: uid(), name: '', kind: 'pct', value: '' } : { ...st.bonuses.find(x => x.id === id) };
+    openSheet(`${head(isNew ? 'Новая надбавка' : esc(b.name || 'Надбавка'))}
+      <label class="field">Название<input id="b-name" value="${esc(b.name)}" placeholder="Надбавка за сменный график"></label>
+      <div class="field">Как считается
+        <span class="seg wide" id="b-kind"><button data-k="pct">% от ставки</button><button data-k="fixed">Сумма в месяц</button></span></div>
+      <label class="field"><span id="b-vlabel"></span><span class="inp-unit"><input id="b-value" inputmode="decimal" value="${esc(b.value === '' ? '' : nf2.format(num(b.value)))}" placeholder="0"><i id="b-unit"></i></span></label>
+      <div class="day-total" id="b-preview"></div>
+      <div class="row-btns">${isNew ? '' : '<button class="btn danger" id="b-del">Удалить</button>'}<button class="btn primary" id="b-save">Сохранить</button></div>`, {
+      onMount(api) {
+        const r = api.el;
+        const sync = () => {
+          r.querySelectorAll('#b-kind button').forEach(x => x.classList.toggle('on', x.dataset.k === b.kind));
+          r.querySelector('#b-vlabel').textContent = b.kind === 'pct' ? 'Процент от оплаты по ставке' : 'Сумма за месяц (если в месяце есть смены)';
+          r.querySelector('#b-unit').textContent = b.kind === 'pct' ? '%' : '₸';
+          const m = monthCalc(view.y, view.m);
+          const amt = b.kind === 'pct' ? m.base * num(b.value) / 100 : (m.shifts ? num(b.value) : 0);
+          r.querySelector('#b-preview').innerHTML = `<span>За ${MONTHS[view.m].toLowerCase()}</span><b>${fmtMoney(amt)}</b>`;
+        };
+        r.querySelector('#b-kind').addEventListener('click', ev => { const x = ev.target.closest('button'); if (!x) return; b.kind = x.dataset.k; sync(); });
+        r.querySelector('#b-value').addEventListener('input', ev => { b.value = ev.target.value; sync(); });
+        r.querySelector('#b-save').onclick = () => {
+          b.name = r.querySelector('#b-name').value.trim() || (b.kind === 'pct' ? 'Надбавка' : 'Премия');
+          b.value = num(b.value);
+          const i = st.bonuses.findIndex(x => x.id === b.id);
+          if (i < 0) st.bonuses.push(b); else st.bonuses[i] = b;
+          api.close(); done();
+        };
+        const del = r.querySelector('#b-del');
+        if (del) del.onclick = async () => {
+          if (!await ask(`Удалить «${b.name}»?`)) return;
+          st.bonuses = st.bonuses.filter(x => x.id !== b.id);
+          api.close(); done();
+        };
+        sync();
+        if (isNew) setTimeout(() => r.querySelector('#b-name').focus(), 300);
       },
     });
   }

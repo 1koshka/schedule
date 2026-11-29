@@ -366,3 +366,16 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .sheet > * { flex-shrink: 0; }
 [hidden] { display: none !important; }
 .sheet > .btn { flex: none; }
+/* Настройки: подпись слева сжимается, поле с числом справа всегда целиком */
+.line > span:first-child { flex: 1 1 auto; min-width: 0; }
+.line .inp {
+  flex: none; display: flex; align-items: center; gap: 5px; height: 40px; padding: 0 11px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 11px; cursor: text;
+}
+.line .inp input { width: 4ch; min-width: 0; padding: 0; border: 0; background: transparent; text-align: right; color: var(--fg); font: inherit; font-size: 16px; font-weight: 700; }
+.line .inp input:focus { outline: none; }
+.line .inp:focus-within { border-color: var(--accent); }
+.line .inp i { font-style: normal; color: var(--muted); font-weight: 700; }
+.seg.wide { display: flex; margin-top: 2px; }
+.seg.wide button { flex: 1; padding: 9px 10px; font-size: 14px; }
+.field > .seg { color: var(--muted); }
