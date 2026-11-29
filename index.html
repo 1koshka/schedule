@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Смена</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="График смен и расчёт зарплаты">
+<meta name="theme-color" content="#12161c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Смена">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!--APP-->
+<div class="app">
+  <header class="top">
+    <button class="icon-btn" id="prev" aria-label="Предыдущий месяц">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="month">
+      <h1 id="month-name">Ноябрь</h1>
+      <span id="month-year">2026</span>
+    </div>
+    <button class="icon-btn" id="next" aria-label="Следующий месяц">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <button class="pill" id="today-btn" hidden>Сегодня</button>
+    <button class="icon-btn" id="settings-btn" aria-label="Настройки">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    </button>
+  </header>
+
+  <div class="weekdays" aria-hidden="true">
+    <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span class="we">Сб</span><span class="we">Вс</span>
+  </div>
+  <div class="grid" id="grid" role="grid" aria-label="Календарь смен"></div>
+
+  <section class="paint" aria-label="Быстрая отметка">
+    <div class="paint-head">
+      <span class="label" id="paint-hint">Нажмите на день или выберите смену и отмечайте касанием</span>
+      <button class="link-btn" id="undo-btn" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>
+        Отменить
+      </button>
+    </div>
+    <div class="chips" id="paint-chips"></div>
+  </section>
+
+  <button class="wide-btn" id="autofill-btn">
+    <span class="wide-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg></span>
+    <span class="wide-txt"><b>Заполнить по графику</b><small>2/2, сутки через трое, 5/2 или свой</small></span>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+
+  <section class="income" id="income"></section>
+  <section class="tiles" id="tiles"></section>
+  <section class="card" id="breakdown"></section>
+  <p class="foot">Данные хранятся только на этом устройстве. Резервная копия — в настройках.</p>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<!--/APP-->
+<script src="app.js"></script>
+</body>
+</html>
