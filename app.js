@@ -47,7 +47,7 @@
       v: 2,
       settings: {
         rate: 585, nightPct: 0, holidayOn: true, holidayMult: 1.5,
-        opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
+        ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system',
         bonuses: [{ id: uid(), name: 'Надбавка', kind: 'pct', value: 10 }],
       },
@@ -151,6 +151,12 @@
     r.gross = r.base + r.nightPay + r.hol + r.extra + r.bonusTotal;
     // Удержания с работника в РК: ОПВ (база до 50 МЗП), ВОСМС (база до 20 МЗП), ИПН после вычетов
     const st = S.settings;
+    r.netMode = !!st.ratesNet;
+    if (r.netMode) { // ставка уже «на руки» — ничего не вычитаем
+      r.opv = r.vosms = r.ipn = r.ipnBase = r.tax = 0;
+      r.net = r.gross;
+      return r;
+    }
     r.opv = Math.min(r.gross, 50 * MZP) * num(st.opvPct) / 100;
     r.vosms = Math.min(r.gross, 20 * MZP) * num(st.vosmsPct) / 100;
     r.ipnBase = Math.max(0, r.gross - r.opv - r.vosms - num(st.deduction));
@@ -248,7 +254,7 @@
         <div class="sub"><span>Заработано к сегодняшнему дню</span><b>${fmtMoney(done)}</b></div></div>`;
     }
     $('#income').innerHTML = `
-      <span class="eyebrow">Начислено за ${MONTHS[m].toLowerCase()}</span>
+      <span class="eyebrow">${r.netMode ? 'На руки' : 'Начислено'} за ${MONTHS[m].toLowerCase()}</span>
       <div class="big">${nf0.format(Math.round(r.gross))}<small>₸</small></div>
       <div class="sub">
         ${st.showNet && r.tax > 0 ? `<span>на руки <b>${fmtMoney(r.net)}</b></span>` : ''}
@@ -268,7 +274,7 @@
     for (const b of r.bonuses) if (b.amount) rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}</small></span><b>${fmtMoney(b.amount)}</b></div>`);
     if (r.extra) rows.push(`<div class="row"><span>Доплаты за дни</span><b>${fmtMoney(r.extra)}</b></div>`);
     if (rows.length) {
-      rows.push(`<div class="row total"><span>Начислено</span><b>${fmtMoney(r.gross)}</b></div>`);
+      rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}</span><b>${fmtMoney(r.gross)}</b></div>`);
       if (r.tax > 0) {
         if (r.opv) rows.push(`<div class="row minus"><span>ОПВ ${fmtH(num(st.opvPct))}%<small>пенсионные взносы</small></span><b>−${fmtMoney(r.opv)}</b></div>`);
         if (r.vosms) rows.push(`<div class="row minus"><span>ВОСМС ${fmtH(num(st.vosmsPct))}%<small>медстрахование</small></span><b>−${fmtMoney(r.vosms)}</b></div>`);
@@ -649,7 +655,9 @@
         ${inputLine('nightPct', 'Доплата за ночные', '%', 'часы с 22:00 до 6:00, по ТК РК не меньше 50%')}
         ${toggleLine('holidayOn', 'Праздники оплачиваются выше', 'праздничные дни РК')}
         ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5')}
+        ${toggleLine('ratesNet', 'Ставка — сумма на руки', 'налоги уже вычтены, приложение их не считает')}
       </div>
+      <div class="stack" id="s-tax"${st.ratesNet ? ' hidden' : ''}>
       <h3>Удержания</h3>
       <div class="group">
         ${inputLine('opvPct', 'ОПВ', '%', 'пенсионные взносы')}
@@ -657,6 +665,7 @@
         ${inputLine('ipnPct', 'ИПН', '%')}
         ${inputLine('deduction', 'Вычет в месяц', '₸', '30 МРП = 129 750 ₸. Поставьте 0, если вычет берёт другой работодатель')}
         ${toggleLine('showNet', 'Показывать сумму на руки')}
+      </div>
       </div>
       <h3>Надбавки и премии</h3>
       <div class="group" id="s-bonuses"></div>
@@ -680,6 +689,7 @@
         root.querySelectorAll('input[data-s]').forEach(i => {
           i.addEventListener(i.type === 'checkbox' ? 'change' : 'input', () => {
             st[i.dataset.s] = i.type === 'checkbox' ? i.checked : num(i.value);
+            root.querySelector('#s-tax').hidden = !!st.ratesNet;
             changed();
           });
         });

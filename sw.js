@@ -1,5 +1,5 @@
 // Офлайн-кэш. Меняйте VERSION при каждом обновлении файлов приложения.
-const VERSION = 'smena-v2';
+const VERSION = 'smena-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
