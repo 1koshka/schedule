@@ -1,5 +1,5 @@
 // Офлайн-кэш. Меняйте VERSION при каждом обновлении файлов приложения.
-const VERSION = 'smena-v5';
+const VERSION = 'smena-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -12,8 +12,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.searchParams.has('check')) return; // проверка версии — всегда напрямую
+  // Свои файлы запрашиваем с проверкой свежести, мимо HTTP-кэша браузера
+  const net = url.origin === location.origin ? fetch(req.url, { cache: 'no-cache' }) : fetch(req);
   e.respondWith(
-    fetch(req).then(res => {
+    net.then(res => {
       if (res && (res.ok || res.type === 'opaque')) {
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put(req, copy));

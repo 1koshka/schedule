@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
+  const APP_VERSION = '6'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -710,6 +711,10 @@
       <div class="row-btns"><button class="btn" id="s-export">Сохранить файл</button><button class="btn" id="s-copy">Скопировать</button></div>
       <div class="row-btns"><button class="btn" id="s-import">Загрузить файл</button><button class="btn" id="s-paste">Вставить текст</button></div>
       <input type="file" id="s-file" accept=".json,application/json" hidden>
+      <h3${navigator.serviceWorker && navigator.serviceWorker.controller ? '' : ' hidden'}>Приложение</h3>
+      <div class="group"${navigator.serviceWorker && navigator.serviceWorker.controller ? '' : ' hidden'}>
+        <div class="line"><span>Версия ${APP_VERSION}<small>обновления приходят сами при запуске с интернетом</small></span><button class="pill" id="s-update">Проверить</button></div>
+      </div>
       <button class="btn danger" id="s-reset">Удалить все данные</button>`, {
       onMount(api) {
         const root = api.el;
@@ -783,6 +788,15 @@
           file.value = '';
         });
         root.querySelector('#s-paste').onclick = () => pasteImport(api);
+        root.querySelector('#s-update').onclick = async ev => {
+          const b = ev.currentTarget;
+          b.disabled = true; b.textContent = 'Проверяю…';
+          const v = await remoteVersion();
+          b.disabled = false; b.textContent = 'Проверить';
+          if (v == null) toast('Не удалось проверить. Нужен интернет');
+          else if (+v > +APP_VERSION) forceUpdate();
+          else toast('Установлена последняя версия');
+        };
         root.querySelector('#s-reset').onclick = async () => {
           if (!await ask('Удалить все смены и настройки на этом устройстве? Это нельзя отменить.', 'Удалить всё')) return;
           S = defaults(); undoStack.length = 0; $('#undo-btn').hidden = true; paint = null;
@@ -908,10 +922,43 @@
     return true;
   }
 
+  /* ---------- Обновления ---------- */
+  // Читает номер версии из свежего app.js на сервере, мимо всех кэшей
+  async function remoteVersion() {
+    try {
+      const res = await fetch(`app.js?check=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return null;
+      const m = /APP_VERSION = '(\d+)'/.exec(await res.text());
+      return m ? m[1] : null;
+    } catch (e) { return null; }
+  }
+  // Данные лежат в localStorage — чистим только кэш файлов приложения
+  async function forceUpdate() {
+    toast('Обновляю…');
+    try { if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k))); } catch (e) { /* не важно */ }
+    try {
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+    } catch (e) { /* не важно */ }
+    location.reload();
+  }
+  let lastCheck = 0;
+  async function checkUpdate() {
+    if (!navigator.onLine || Date.now() - lastCheck < 60000) return;
+    lastCheck = Date.now();
+    const v = await remoteVersion();
+    if (v && +v > +APP_VERSION) toast(`Вышла новая версия ${v}`, { label: 'Обновить', fn: forceUpdate });
+  }
+
   /* ---------- Старт ---------- */
   render();
   window.addEventListener('focus', () => renderSummary());
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    checkUpdate();
+    // На iPhone приложение часто не перезапускается, а возвращается из фона
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') { renderSummary(); renderGrid(); checkUpdate(); }
+    });
   }
 })();
