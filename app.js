@@ -44,17 +44,17 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 2,
+      v: 3,
       settings: {
-        rate: 585, nightPct: 0, holidayOn: true, holidayMult: 1.5,
+        rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system',
         bonuses: [{ id: uid(), name: 'Надбавка', kind: 'pct', value: 10 }],
       },
       types: [
-        { id: 's', code: 'С', name: 'Сутки', hours: 22, night: 8, color: '#3fbf9f', work: true },
-        { id: 'd', code: 'Д', name: 'День', hours: 12, night: 0, color: '#5aa2f0', work: true },
-        { id: 'n', code: 'Н', name: 'Ночь', hours: 12, night: 8, color: '#8f7cf0', work: true },
+        { id: 's', code: 'С', name: 'Смена', hours: 12, brk: 1, night: 0, color: '#3fbf9f', work: true },
+        { id: 'd', code: 'Д', name: 'День', hours: 12, brk: 1, night: 0, color: '#5aa2f0', work: true },
+        { id: 'n', code: 'Н', name: 'Ночь', hours: 12, brk: 1, night: 8, color: '#8f7cf0', work: true },
         { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#e9a23b', work: false },
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#e46a6a', work: false },
       ],
@@ -63,7 +63,7 @@
     };
   }
   function seed() {
-    // График со скриншота: сутки 2/2 с 13 ноября 2026
+    // График со скриншота: смены 2/2 с 13 ноября 2026
     const s = defaults();
     const d = new Date(2026, 10, 13), end = new Date(2026, 11, 4);
     for (let i = 0; d <= end; i++, d.setDate(d.getDate() + 1)) if (i % 4 < 2) s.days[keyOfDate(d)] = { t: 's' };
@@ -77,11 +77,20 @@
       if (num(settings.holidayMult) === 2) settings.holidayMult = 1.5;
       delete settings.taxPct;
     }
+    let types = Array.isArray(d.types) && d.types.length ? d.types : base.types;
+    if (!d.v || d.v < 3) { // 12-часовая смена, 11 ч оплачивается, ставка 1170 ₸
+      if (num(settings.rate) === 585) settings.rate = 1170;
+      types = types.map(t => {
+        if (t.id === 's' && t.name === 'Сутки' && num(t.hours) === 22) return { ...t, name: 'Смена', hours: 12, brk: 1, night: 0 };
+        if ((t.id === 'd' || t.id === 'n') && t.brk == null && num(t.hours) === 12) return { ...t, brk: 1 };
+        return t;
+      });
+    }
     return {
-      v: 2,
+      v: 3,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
-      types: Array.isArray(d.types) && d.types.length ? d.types : base.types,
+      types,
       days: d.days && typeof d.days === 'object' ? d.days : {},
     };
   }
@@ -120,7 +129,9 @@
     if (!t) return null;
     const st = S.settings;
     const work = !!t.work;
-    const hours = work ? (e.h != null ? num(e.h) : num(t.hours)) : 0;
+    const length = work ? (e.h != null ? num(e.h) : num(t.hours)) : 0;      // длительность смены
+    const brk = work ? Math.min(e.b != null ? num(e.b) : num(t.brk), length) : 0; // перерыв без оплаты
+    const hours = length - brk;                                                 // оплачиваемые часы
     const night = work ? Math.min(e.n != null ? num(e.n) : num(t.night), hours) : 0;
     const rate = num(t.rate) > 0 ? num(t.rate) : num(st.rate);
     const base = hours * rate;
@@ -128,7 +139,7 @@
     const hol = work && st.holidayOn && holidayName(key) ? base * (num(st.holidayMult) - 1) : 0;
     const extra = num(e.x);
     const bonus = base * pctSum() / 100;
-    return { t, hours, night, base, nightPay, hol, extra, bonus, total: base + nightPay + hol + extra + bonus };
+    return { t, length, brk, hours, night, base, nightPay, hol, extra, bonus, total: base + nightPay + hol + extra + bonus };
   }
 
   function monthCalc(y, m, uptoKey) {
@@ -268,7 +279,7 @@
       <div class="tile"><span class="eyebrow">За смену</span><span class="v">${avg ? fmtK(avg) : '—'}${avg ? '<small>₸</small>' : ''}</span><span class="diff eq">в среднем</span></div>`;
 
     const rows = [];
-    if (r.base) rows.push(`<div class="row"><span>По ставке<small>${fmtH(r.hours)} ч × ${fmtMoney(st.rate)}</small></span><b>${fmtMoney(r.base)}</b></div>`);
+    if (r.base) rows.push(`<div class="row"><span>По ставке<small>${fmtH(r.hours)} ч оплачено × ${fmtMoney(st.rate)}</small></span><b>${fmtMoney(r.base)}</b></div>`);
     if (r.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(st.nightPct))}%<small>${fmtH(r.night)} ч</small></span><b>${fmtMoney(r.nightPay)}</b></div>`);
     if (r.hol) rows.push(`<div class="row"><span>Праздничные ×${fmtH(num(st.holidayMult))}<small>${fmtH(r.holHours)} ч в праздники</small></span><b>${fmtMoney(r.hol)}</b></div>`);
     for (const b of r.bonuses) if (b.amount) rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}</small></span><b>${fmtMoney(b.amount)}</b></div>`);
@@ -436,7 +447,7 @@
     const dt = parseKey(k);
     const hol = holidayName(k);
     let sel = e && typeById(e.t) ? e.t : null;
-    const draft = { h: e?.h, n: e?.n, x: e?.x ?? '', note: e?.note || '' };
+    const draft = { h: e?.h, b: e?.b, n: e?.n, x: e?.x ?? '', note: e?.note || '' };
     const holDefault = !!(HOLIDAYS_DATED[k] || HOLIDAYS[k.slice(5)]);
     let holOn = !!hol;
     const holOverride = () => holOn === holDefault ? undefined : holOn;
@@ -459,6 +470,7 @@
           const out = { t: sel };
           if (t.work) {
             if (draft.h != null && String(draft.h).trim() !== '' && num(draft.h) !== num(t.hours)) out.h = num(draft.h);
+            if (draft.b != null && String(draft.b).trim() !== '' && num(draft.b) !== num(t.brk)) out.b = num(draft.b);
             if (draft.n != null && String(draft.n).trim() !== '' && num(draft.n) !== num(t.night)) out.n = num(draft.n);
           }
           if (num(draft.x)) out.x = num(draft.x);
@@ -472,28 +484,29 @@
           if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
           const c = dayCalc(k, entry());
           if (keep === undefined) delete S.hol[k]; else S.hol[k] = keep;
-          box.innerHTML = `<span>За этот день</span><b>${fmtMoney(c ? c.total : 0)}</b>`;
+          box.innerHTML = `<span>За этот день${c && c.t.work ? ` · ${fmtH(c.hours)} ч оплачено` : ''}</span><b>${fmtMoney(c ? c.total : 0)}</b>`;
         };
         const renderFields = () => {
           const t = typeById(sel);
           const f = root.querySelector('#d-fields');
           if (!t) { f.innerHTML = ''; return; }
           f.innerHTML = `
-            ${t.work ? `<div class="fields2">
-              <label class="field">Часы<input id="d-h" inputmode="decimal" value="${esc(draft.h ?? t.hours)}"></label>
-              <label class="field">Из них ночных<input id="d-n" inputmode="decimal" value="${esc(draft.n ?? t.night)}"></label>
+            ${t.work ? `<div class="fields3">
+              <label class="field">Смена, ч<input id="d-h" inputmode="decimal" value="${esc(draft.h ?? t.hours)}"></label>
+              <label class="field">Без оплаты<input id="d-b" inputmode="decimal" value="${esc(draft.b ?? (t.brk || 0))}"></label>
+              <label class="field">Ночных<input id="d-n" inputmode="decimal" value="${esc(draft.n ?? t.night)}"></label>
             </div>` : ''}
             <label class="field">Разовая доплата, ₸<input id="d-x" inputmode="decimal" placeholder="0" value="${esc(draft.x)}"></label>
             <label class="field">Заметка<textarea id="d-note" rows="2" placeholder="Подмена, переработка, кто менял…">${esc(draft.note)}</textarea></label>
             <div class="day-total" id="d-total"></div>`;
           const bind = (id, key) => { const i = f.querySelector(id); if (i) i.addEventListener('input', () => { draft[key] = i.value; updTotal(); }); };
-          bind('#d-h', 'h'); bind('#d-n', 'n'); bind('#d-x', 'x'); bind('#d-note', 'note');
+          bind('#d-h', 'h'); bind('#d-b', 'b'); bind('#d-n', 'n'); bind('#d-x', 'x'); bind('#d-note', 'note');
           updTotal();
         };
         root.querySelector('#d-types').addEventListener('click', ev => {
           const b = ev.target.closest('[data-t]');
           if (!b) return;
-          if ((b.dataset.t || null) !== sel) { draft.h = undefined; draft.n = undefined; }
+          if ((b.dataset.t || null) !== sel) { draft.h = undefined; draft.b = undefined; draft.n = undefined; }
           sel = b.dataset.t || null;
           renderTypes(); renderFields();
         });
@@ -731,7 +744,7 @@
           root.querySelector('#s-types').innerHTML = S.types.map(t => `
             <button class="typerow" data-type="${esc(t.id)}">
               <span class="chip-sw">${swatch(t)}</span>
-              <span><b>${esc(t.name)}</b><small>${t.work ? `${fmtH(num(t.hours))} ч${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtMoney(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
+              <span><b>${esc(t.name)}</b><small>${t.work ? `${fmtH(num(t.hours))} ч${num(t.brk) ? `, ${fmtH(num(t.brk))} ч без оплаты` : ''}${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtMoney(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
             </button>`).join('') + '<button class="addline" data-type="">+ Новый тип смены</button>';
         };
@@ -767,7 +780,7 @@
 
   function openType(id, done) {
     const isNew = !id;
-    const t = isNew ? { id: uid(), code: '', name: '', hours: 12, night: 0, color: COLORS[S.types.length % COLORS.length], work: true } : { ...typeById(id) };
+    const t = isNew ? { id: uid(), code: '', name: '', hours: 12, brk: 1, night: 0, color: COLORS[S.types.length % COLORS.length], work: true } : { ...typeById(id) };
     openSheet(`${head(isNew ? 'Новый тип смены' : esc(t.name))}
       <div class="fields2">
         <label class="field">Название<input id="t-name" value="${esc(t.name)}" placeholder="Сутки"></label>
@@ -777,10 +790,12 @@
         <label class="line"><span>Рабочая смена<small>выключите для отпуска, больничного</small></span><span class="toggle"><input type="checkbox" id="t-work"${t.work ? ' checked' : ''}><i></i></span></label>
       </div>
       <div class="stack" id="t-workfields">
-        <div class="fields2">
-          <label class="field">Часов в смене<input id="t-hours" inputmode="decimal" value="${esc(t.hours)}"></label>
-          <label class="field">Из них ночных<input id="t-night" inputmode="decimal" value="${esc(t.night)}"></label>
+        <div class="fields3">
+          <label class="field">Смена, ч<input id="t-hours" inputmode="decimal" value="${esc(t.hours)}"></label>
+          <label class="field">Без оплаты<input id="t-brk" inputmode="decimal" value="${esc(t.brk || 0)}"></label>
+          <label class="field">Ночных<input id="t-night" inputmode="decimal" value="${esc(t.night)}"></label>
         </div>
+        <p class="hint">«Без оплаты» — обед и перерывы, которые не оплачиваются. Ночные считаются только из оплаченных часов.</p>
         <label class="field">Своя ставка, ₸/ч<input id="t-rate" inputmode="decimal" value="${esc(t.rate || '')}" placeholder="как в настройках (${esc(S.settings.rate)} ₸)"></label>
       </div>
       <h3>Цвет</h3>
@@ -803,6 +818,7 @@
           t.work = work.checked;
           t.hours = num(r.querySelector('#t-hours').value);
           t.night = num(r.querySelector('#t-night').value);
+          t.brk = num(r.querySelector('#t-brk').value);
           const rate = num(r.querySelector('#t-rate').value);
           if (rate > 0) t.rate = rate; else delete t.rate;
           if (isNew) S.types.push(t); else S.types[S.types.findIndex(x => x.id === t.id)] = t;

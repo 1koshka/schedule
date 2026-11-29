@@ -303,3 +303,4 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   background: var(--surface-2); border: 0; border-radius: 10px; padding: 8px 10px; min-height: 36px; max-width: 55%;
 }
 #s-tax { gap: 14px; }
+.fields3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
