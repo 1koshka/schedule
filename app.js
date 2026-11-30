@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '22'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '23'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -98,7 +98,7 @@
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
-        cell: 'hours', theme: 'system', sound: true,
+        cell: 'hours', theme: 'system', sound: true, haptics: true,
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }],
       },
       types: [
@@ -298,6 +298,32 @@
     };
     requestAnimationFrame(step);
   }
+  /* ---------- Вибрация ---------- */
+  // iOS 18+: нажатие системного переключателя (input switch) даёт лёгкий тактильный отклик.
+  // Скрытый переключатель создаётся и «нажимается» в момент действия. Android — vibrate().
+  const Haptic = (() => {
+    const enabled = () => S.settings.haptics !== false;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    function pulse() {
+      try {
+        if (!ios && navigator.vibrate) { navigator.vibrate(12); return; }
+        const label = document.createElement('label');
+        label.setAttribute('aria-hidden', 'true');
+        label.style.display = 'none';
+        const input = document.createElement('input');
+        input.type = 'checkbox'; input.setAttribute('switch', ''); input.tabIndex = -1;
+        label.appendChild(input);
+        document.head.appendChild(label);
+        label.click();
+        label.remove();
+      } catch (e) { /* вибрация не обязательна */ }
+    }
+    return {
+      tap: () => { if (enabled()) pulse(); },
+      double: () => { if (enabled()) { pulse(); setTimeout(pulse, 120); } },
+    };
+  })();
+
   /* ---------- Звуки ---------- */
   // Синтезируются на лету (Web Audio), файлов нет. На iOS 17+ — «фоновые»:
   // молчат в беззвучном режиме и не прерывают музыку.
@@ -351,19 +377,19 @@
     }
     // ноты пентатоники: при проведении пальцем по дням звук поднимается
     const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
-    const play = fn => (...a) => { if (enabled()) try { fn(...a); } catch (e) { /* звук не обязателен */ } };
+    const play = (fn, h) => (...a) => { if (enabled()) try { fn(...a); } catch (e) { /* звук не обязателен */ } if (h) Haptic[h](); };
     return {
-      tap: play(i => { const f = NOTES[Math.min(i, NOTES.length - 1)]; tone(f, { dur: 0.14, gain: 0.07 }); tone(f * 2, { dur: 0.05, gain: 0.015, type: 'triangle' }); }),
-      erase: play(() => tone(392, { dur: 0.13, gain: 0.06, glide: 0.6 })),
-      done: play(() => { tone(659.25, { dur: 0.16, gain: 0.07 }); tone(987.77, { t: 0.09, dur: 0.26, gain: 0.07 }); }),
+      tap: play(i => { const f = NOTES[Math.min(i, NOTES.length - 1)]; tone(f, { dur: 0.14, gain: 0.07 }); tone(f * 2, { dur: 0.05, gain: 0.015, type: 'triangle' }); }, 'tap'),
+      erase: play(() => tone(392, { dur: 0.13, gain: 0.06, glide: 0.6 }), 'tap'),
+      done: play(() => { tone(659.25, { dur: 0.16, gain: 0.07 }); tone(987.77, { t: 0.09, dur: 0.26, gain: 0.07 }); }, 'double'),
       cascade: play(n => { const k = Math.min(n, 7); for (let i = 0; i < k; i++) tone(NOTES[i], { t: i * 0.05, dur: 0.16, gain: 0.045 }); }),
-      select: play(() => tone(740, { dur: 0.06, gain: 0.04, type: 'triangle' })),
+      select: play(() => tone(740, { dur: 0.06, gain: 0.04, type: 'triangle' }), 'tap'),
       toggle: play(on => tone(on ? 1175 : 880, { dur: 0.05, gain: 0.045, type: 'triangle' })),
-      swipe: play(dir => whoosh(dir > 0)),
+      swipe: play(dir => whoosh(dir > 0), 'tap'),
       open: play(() => tone(392, { dur: 0.12, gain: 0.035, glide: 1.5 })),
       close: play(() => tone(587, { dur: 0.1, gain: 0.03, glide: 0.66 })),
-      undo: play(() => tone(880, { dur: 0.12, gain: 0.05, glide: 0.5 })),
-      info: play(() => tone(440, { dur: 0.18, gain: 0.05 })),
+      undo: play(() => tone(880, { dur: 0.12, gain: 0.05, glide: 0.5 }), 'tap'),
+      info: play(() => tone(440, { dur: 0.18, gain: 0.05 }), 'double'),
       unlock: () => { if (enabled()) { const c = init(); if (c && c.state === 'suspended') c.resume(); } },
     };
   })();
@@ -1056,7 +1082,7 @@
       <section class="pane" id="d-add">
         <div class="pane-head"><span class="pane-ico">${ICON.coins}</span><b>Надбавки и доплаты</b></div>
         <div class="rows" id="d-auto"></div>
-        <label class="line flat" id="d-holline"><span>Праздничный день<small id="d-holsub"></small></span><span class="toggle"><input type="checkbox" id="d-hol"${holOn ? ' checked' : ''}><i></i></span></label>
+        <label class="line flat" id="d-holline"><span>Праздничный день<small id="d-holsub"></small></span><span class="toggle"><input type="checkbox" switch id="d-hol"${holOn ? ' checked' : ''}><i></i></span></label>
         <div class="stack" id="d-xs"></div>
         <button class="addline" id="d-addx">+ Доплата или вычет</button>
       </section>
@@ -1261,7 +1287,7 @@
             <option value="date">до даты…</option>
           </select></div>
         <label class="line" id="a-dateline" hidden><span>Последний день</span><input type="date" id="a-end" class="date"></label>
-        <label class="line"><span>Заменять отмеченные дни<small>иначе заполнятся только пустые</small></span><span class="toggle"><input type="checkbox" id="a-over" checked><i></i></span></label>
+        <label class="line"><span>Заменять отмеченные дни<small>иначе заполнятся только пустые</small></span><span class="toggle"><input type="checkbox" switch id="a-over" checked><i></i></span></label>
       </div>
       <button class="btn primary" id="a-go">Заполнить</button>
       <button class="btn ghost danger-text" id="a-clear">Очистить ${MONTHS[view.m].toLowerCase()}</button>`, {
@@ -1348,7 +1374,7 @@
     const inputLine = (key, label, unit, sub = '', ch = 4, id = '') =>
       `<label class="line"${id ? ` id="${id}"` : ''}><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="inp"><input data-s="${key}" inputmode="decimal" style="width:${ch}ch" value="${esc(nf2.format(num(st[key])))}"><i>${unit}</i></span></label>`;
     const toggleLine = (key, label, sub = '') =>
-      `<label class="line"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="toggle"><input type="checkbox" data-s="${key}"${st[key] ? ' checked' : ''}><i></i></span></label>`;
+      `<label class="line"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="toggle"><input type="checkbox" switch data-s="${key}"${st[key] ? ' checked' : ''}><i></i></span></label>`;
     const seg = (key, opts) => `<span class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${st[key] === v ? 'on' : ''}">${l}</button>`).join('')}</span>`;
 
     openSheet(`${head('Настройки')}
@@ -1379,6 +1405,7 @@
         <div class="line"><span>В клетке дня</span>${seg('cell', [['hours', 'Часы'], ['money', 'Сумма'], ['none', 'Ничего']])}</div>
         <div class="line"><span>Тема</span>${seg('theme', [['system', 'Авто'], ['dark', 'Тёмная'], ['light', 'Светлая']])}</div>
         ${toggleLine('sound', 'Звуки интерфейса', 'тихие; в беззвучном режиме молчат')}
+        ${toggleLine('haptics', 'Вибрация', 'лёгкий отклик при отметке и сохранении (iOS 18+)')}
       </div>
       <h3>Резервная копия</h3>
       <div class="group">
@@ -1539,7 +1566,7 @@
         <label class="field">Код в клетке<input id="t-code" value="${esc(t.code)}" maxlength="3" placeholder="С"></label>
       </div>
       <div class="group">
-        <label class="line"><span>Рабочая смена<small>выключите для отпуска, больничного</small></span><span class="toggle"><input type="checkbox" id="t-work"${t.work ? ' checked' : ''}><i></i></span></label>
+        <label class="line"><span>Рабочая смена<small>выключите для отпуска, больничного</small></span><span class="toggle"><input type="checkbox" switch id="t-work"${t.work ? ' checked' : ''}><i></i></span></label>
       </div>
       <div id="t-workfields">${workCardHtml(w, 'Своя ставка в час (пусто — как в настройках)')}</div>
       <h3>Цвет</h3>
