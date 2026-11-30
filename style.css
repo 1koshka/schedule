@@ -475,13 +475,25 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .app > #income.swap { animation-delay: .04s !important; }
 .app > #tiles.swap { animation-delay: .08s !important; }
 .app > #breakdown.swap { animation-delay: .12s !important; }
-/* Отмеченный день проявляется; при заполнении по графику — волной */
-.cell.pop { animation: pop .5s var(--ease) both; }
-@keyframes pop {
-  0% { background: transparent; transform: scale(.82); }
-  60% { transform: scale(1.04); }
-  100% { transform: scale(1); }
+/* Отметка дня: цвет заливается кругом из точки касания, клетка пружинит; по графику — волной */
+.cell { isolation: isolate; }
+.cell.pop { background: transparent; animation: bump .55s var(--spring) both; animation-delay: var(--d, 0ms); }
+.cell.pop::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: color-mix(in srgb, var(--c) 20%, var(--bg));
+  animation: reveal .5s var(--ease) both; animation-delay: var(--d, 0ms);
 }
+.cell.pop.tap::after {
+  content: ""; position: absolute; left: var(--ox); top: var(--oy); width: 10px; height: 10px; margin: -5px 0 0 -5px;
+  border-radius: 50%; border: 2px solid var(--c); pointer-events: none;
+  animation: ripple .55s var(--ease) both;
+}
+@keyframes reveal { from { clip-path: circle(0% at var(--ox, 50%) var(--oy, 50%)); } to { clip-path: circle(150% at var(--ox, 50%) var(--oy, 50%)); } }
+@keyframes bump { 0% { transform: scale(.9); } 100% { transform: scale(1); } }
+@keyframes ripple { from { transform: scale(.4); opacity: .9; } to { transform: scale(7); opacity: 0; } }
+/* Стёртый день схлопывается */
+.ghost { position: fixed; z-index: 5; border-radius: 14px; pointer-events: none; animation: collapse .38s var(--ease) both; }
+@keyframes collapse { to { transform: scale(.4); opacity: 0; border-radius: 50%; } }
 /* Окно открывается: содержимое появляется каскадом */
 .sheet-wrap.open .sheet > :not(.sheet-foot):not(.grabber) { animation: rise .5s var(--ease) both; }
 .sheet-wrap.open .sheet > :nth-child(3) { animation-delay: .04s; }
@@ -496,4 +508,106 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .chip { transition-duration: .25s; }
 @media (prefers-reduced-motion: reduce) {
   .cell.pop, .app > *, .sheet-wrap.open .sheet > *, .sheet .fade { animation: none !important; }
+}
+
+/* ---------- Анимации ---------- */
+:root { --spring: cubic-bezier(.34, 1.56, .64, 1); }
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1.004 83.8%, 1); }
+}
+
+/* Название месяца перелистывается вверх или вниз */
+#month-btn.tick-next .mrow, #month-btn.tick-next .yr { animation: tickUp .5s var(--ease) both; }
+#month-btn.tick-prev .mrow, #month-btn.tick-prev .yr { animation: tickDown .5s var(--ease) both; }
+#month-btn .yr { animation-delay: .03s !important; }
+@keyframes tickUp { from { transform: translateY(70%); opacity: 0; filter: blur(4px); } }
+@keyframes tickDown { from { transform: translateY(-70%); opacity: 0; filter: blur(4px); } }
+
+/* Сегодня мягко «дышит» */
+.cell.today { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe {
+  0%, 100% { box-shadow: inset 0 0 0 1.5px var(--violet), 0 0 0 0 var(--glow); }
+  50% { box-shadow: inset 0 0 0 1.5px var(--violet), 0 0 18px 2px var(--glow); }
+}
+.cell.today.pop { animation: bump .55s var(--spring) both, breathe 3.2s ease-in-out .6s infinite; }
+
+/* Идёт смена: кольцо прогресса */
+.ring { position: relative; width: 34px; height: 34px; flex: none; display: grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; width: 34px; height: 34px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 3; stroke-linecap: round; }
+.ring .trk { stroke: color-mix(in srgb, var(--c) 18%, transparent); }
+.ring .val { stroke: var(--c); transition: stroke-dasharray 1s var(--ease); animation: drawRing 1.2s var(--ease) both; }
+.ring i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); animation: beat 1.8s ease-in-out infinite; }
+@keyframes drawRing { from { stroke-dasharray: 0 100; } }
+@keyframes beat { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.6); opacity: .6; } }
+.pulse { animation: beat 2.4s ease-in-out infinite; }
+
+/* Кнопка «Сохранить» превращается в галочку */
+.btn.done { pointer-events: none; animation: bump .45s var(--spring); }
+.btn.done:disabled { opacity: 1; }
+.btn .check { width: 24px; height: 24px; stroke-width: 2.6; }
+.btn .check path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .35s var(--ease) .05s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+/* Тост с иконкой: появляется с пружиной, галочка рисуется */
+.toast { justify-content: flex-start; transform: translate(-50%, 24px) scale(.96); transition: opacity .25s var(--ease), transform .5s var(--spring); }
+.toast.show { transform: translate(-50%, 0) scale(1); }
+.toast .tm { margin-right: auto; min-width: 0; }
+.toast .ti { width: 22px; height: 22px; color: var(--lavender); }
+.toast .ti circle { opacity: .35; }
+.toast.show .ti.ok path { stroke-dasharray: 16; stroke-dashoffset: 16; animation: draw .45s var(--ease) .15s forwards; }
+
+/* Доход изменился — по карточке пробегает блик */
+.income::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--lavender) 22%, transparent) 50%, transparent 65%);
+  transform: translateX(-100%);
+}
+.income.shine::after { animation: shine 1.1s var(--ease); }
+@keyframes shine { 0% { opacity: 1; transform: translateX(-100%); } 100% { opacity: 1; transform: translateX(100%); } }
+
+/* Значки откликаются на нажатие */
+.icon-btn.tap svg, .wide-btn.tap .wide-ico svg { animation: bump .5s var(--spring); }
+#prev.tap svg { animation: nudgeL .45s var(--spring); }
+#next.tap svg { animation: nudgeR .45s var(--spring); }
+@keyframes nudgeL { 40% { transform: translateX(-4px); } }
+@keyframes nudgeR { 40% { transform: translateX(4px); } }
+#settings-btn svg circle { transform-box: fill-box; transform-origin: center; }
+#settings-btn.tap svg circle:first-of-type { animation: slideL .55s var(--spring); }
+#settings-btn.tap svg circle:last-of-type { animation: slideR .55s var(--spring); }
+@keyframes slideL { 45% { transform: translateX(-5px); } }
+@keyframes slideR { 45% { transform: translateX(5px); } }
+#undo-btn.tap svg { animation: spinBack .5s var(--spring); }
+@keyframes spinBack { 40% { transform: rotate(-50deg); } }
+.wide-btn.tap .wide-ico svg path:last-child { stroke-dasharray: 10; animation: drawBack .5s var(--ease); }
+@keyframes drawBack { from { stroke-dashoffset: 10; } }
+.next:active .chev, .wide-btn:active .chev, .typerow:active .chev { transform: translateX(3px); }
+.chev { transition: transform .25s var(--spring); }
+
+/* Выбранная смена: кружок с буквой подпрыгивает */
+.chip.on .sw { animation: bump .45s var(--spring); }
+
+/* Переключатель: ползунок растягивается при нажатии, пружинит при переключении */
+.toggle i::after { transition: transform .45s var(--spring), width .2s var(--ease), background .2s; }
+.toggle input:active + i::after { width: 30px; }
+.toggle input:checked:active + i::after { transform: translateX(14px); }
+
+/* Сегменты и кнопки пружинят */
+.seg button.on { animation: bump .4s var(--spring); }
+.btn:active, .pill:active, .icon-btn:active { transform: scale(.94); transition: transform .1s; }
+
+/* Пустой месяц: мини-график, который сам заполняется */
+.mini { display: grid; grid-template-columns: repeat(7, 14px); gap: 5px; margin: 6px 0 4px; }
+.mini i { width: 14px; height: 14px; border-radius: 4px; background: var(--surface-2); }
+.mini i.on { animation: fillIn 3.6s var(--ease) infinite; animation-delay: calc(var(--i) * 90ms); }
+@keyframes fillIn {
+  0%, 12% { background: var(--surface-2); transform: scale(1); }
+  22% { background: var(--violet); transform: scale(1.15); }
+  30%, 78% { background: color-mix(in srgb, var(--violet) 70%, var(--surface-2)); transform: scale(1); }
+  92%, 100% { background: var(--surface-2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.today, .ring i, .pulse, .mini i.on, .ring .val, .cell.pop, .cell.pop::before, .cell.pop::after { animation: none !important; }
+  .cell.pop { background: color-mix(in srgb, var(--c) 20%, var(--bg)); }
 }

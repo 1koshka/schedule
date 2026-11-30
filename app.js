@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '20'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '21'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -297,6 +297,27 @@
     };
     requestAnimationFrame(step);
   }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // Кнопка превращается в галочку, потом действие продолжается
+  async function doneBtn(btn) {
+    if (!btn || reduced()) return;
+    btn.style.width = `${btn.offsetWidth}px`;
+    btn.classList.add('done');
+    btn.innerHTML = '<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    btn.disabled = true;
+    await sleep(420);
+  }
+  // Стёртый день «схлопывается»: поверх клетки на миг остаётся её цвет и сжимается
+  function ghostCell(cell) {
+    if (!cell || reduced()) return;
+    const r = cell.getBoundingClientRect();
+    const g = document.createElement('div');
+    g.className = 'ghost';
+    g.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;background:${getComputedStyle(cell).backgroundColor}`;
+    document.body.appendChild(g);
+    g.addEventListener('animationend', () => g.remove());
+    setTimeout(() => g.remove(), 800);
+  }
   const restart = (el, cls) => { if (!el || reduced()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
 
   function render() {
@@ -335,8 +356,27 @@
       else if (i === 1) title = 'Завтра смена';
       else if (i === 2) title = 'Послезавтра смена';
       else title = `Смена ${WD_SHORT[(d.getDay() + 6) % 7]}, ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
-      el.innerHTML = `<span class="pulse${live ? ' live' : ''}" style="--c:${esc(t.color)}"></span>
-        <span class="next-txt"><b>${title}</b><small>${live ? `с ${sh.start}` : time}${i > 2 ? ` · через ${i} ${plural(i, ['день', 'дня', 'дней'])}` : ''}</small></span>
+      let sub = live ? `с ${sh.start}` : time, pct = 0;
+      if (live) {
+        const a = mins(sh.start), len = ((mins(sh.end) - a + 1440) % 1440) || 1440;
+        const passed = (nowMin - a + 1440) % 1440, left = Math.max(0, len - passed);
+        pct = Math.min(100, Math.round(passed / len * 100));
+        sub = `осталось ${fmtDur(left / 60)} · ${sh.start}–${sh.end}`;
+      }
+      if (i > 2) sub += ` · через ${i} ${plural(i, ['день', 'дня', 'дней'])}`;
+      // идёт та же смена — только двигаем кольцо и текст, без перерисовки
+      if (live && el.dataset.k === k && el.querySelector('.ring')) {
+        el.querySelector('.ring .val').style.strokeDasharray = `${pct} 100`;
+        el.querySelector('.next-txt b').textContent = title;
+        el.querySelector('.next-txt small').textContent = sub;
+        el.hidden = false;
+        return;
+      }
+      const mark = live
+        ? `<span class="ring" style="--c:${esc(t.color)}"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="15"/><circle class="val" cx="18" cy="18" r="15" pathLength="100" style="stroke-dasharray:${pct} 100"/></svg><i></i></span>`
+        : `<span class="pulse" style="--c:${esc(t.color)}"></span>`;
+      el.innerHTML = `${mark}
+        <span class="next-txt"><b>${title}</b><small>${sub}</small></span>
         <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
       el.dataset.k = k;
       el.hidden = false;
@@ -375,7 +415,11 @@
       }
       if (e && e.note) inner += '<span class="dot"></span>';
       let style = t ? `--c:${esc(t.color)};` : '';
-      if (t && popKeys.has(k) && !reduced()) { cls.push('pop'); style += `animation-delay:${popKeys.get(k)}ms;`; }
+      if (t && popKeys.has(k) && !reduced()) {
+        const pk = popKeys.get(k), o = typeof pk === 'object' ? pk : { d: pk };
+        cls.push('pop'); if (o.tap) cls.push('tap');
+        style += `--d:${o.d || 0}ms;--ox:${o.x ?? 50}%;--oy:${o.y ?? 50}%;`;
+      }
       html += `<button class="${cls.join(' ')}" data-k="${k}"${style ? ` style="${style}"` : ''} aria-label="${esc(label)}">${inner}</button>`;
     }
     grid.innerHTML = html;
@@ -448,6 +492,7 @@
       shown.gross = 0; shown.hours = 0; shown.shifts = 0;
       $('#income').innerHTML = `
         <span class="eyebrow">${MONTHS[m]} ${y}</span>
+        <div class="mini" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="--i:${i}"${i % 4 < 2 ? ' class="on"' : ''}></i>`).join('')}</div>
         <div class="big muted">0<small>₸</small></div>
         <p class="sub">Смен пока нет. Отметьте дни в календаре или заполните месяц по графику.</p>
         <button class="btn soft compact" data-fill>Заполнить ${MONTHS[m].toLowerCase()}</button>`;
@@ -478,6 +523,7 @@
       <div class="tile"><span class="eyebrow">Смены</span><span class="v" id="t-shifts"></span>${hasPrev ? diffHtml(r.shifts, p.shifts, String, pm).replace(/ к \S+| как в \S+/, '') : '<span class="diff eq">за месяц</span>'}</div>
       <div class="tile"><span class="eyebrow">За смену</span><span class="v">${avg ? fmtK(avg) : '—'}${avg ? '<small>₸</small>' : ''}</span><span class="diff eq">в среднем</span></div>`;
 
+    if ((shown.gross ?? null) !== null && shown.gross !== Math.round(r.gross)) restart($('#income'), 'shine');
     countTo($('#big-num'), 'gross', Math.round(r.gross), v => nf0.format(Math.round(v)));
     countTo($('#t-hours'), 'hours', r.hours, (v, end) => fmtH(end ? v : Math.round(v)));
     countTo($('#t-shifts'), 'shifts', r.shifts, v => String(Math.round(v)));
@@ -572,6 +618,7 @@
     if (view.m < 0) { view.m = 11; view.y--; }
     if (view.m > 11) { view.m = 0; view.y++; }
     render();
+    restart($('#month-btn'), delta > 0 ? 'tick-next' : 'tick-prev');
     grid.classList.remove('anim-next', 'anim-prev');
     restart(grid, delta > 0 ? 'anim-next' : 'anim-prev');
     ['#next-shift', '#income', '#tiles', '#breakdown'].forEach(sel => restart($(sel), 'swap'));
@@ -589,26 +636,29 @@
     pushUndo();
     const cur = S.days[cell.dataset.k];
     stroke = { mode: paint === 'erase' || (cur && cur.t === paint) ? 'erase' : 'set', seen: new Set() };
-    paintCell(cell.dataset.k);
+    paintCell(cell.dataset.k, cell, ev);
     try { grid.setPointerCapture(ev.pointerId); } catch (e) { /* не важно */ }
   });
   grid.addEventListener('pointermove', ev => {
     if (!stroke) return;
     const el = document.elementFromPoint(ev.clientX, ev.clientY);
     const cell = el && el.closest('.cell');
-    if (cell && grid.contains(cell)) paintCell(cell.dataset.k);
+    if (cell && grid.contains(cell)) paintCell(cell.dataset.k, cell, ev);
   });
   const endStroke = () => { if (stroke) { stroke = null; save(); renderSummary(); } };
   grid.addEventListener('pointerup', endStroke);
   grid.addEventListener('pointercancel', endStroke);
   grid.addEventListener('contextmenu', e => e.preventDefault());
 
-  function paintCell(k) {
+  function paintCell(k, cell, ev) {
     if (stroke.seen.has(k)) return;
     stroke.seen.add(k);
     const cur = S.days[k];
-    if (stroke.mode === 'erase') delete S.days[k];
-    else { S.days[k] = cur && cur.note ? { t: paint, note: cur.note } : { t: paint }; popKeys.set(k, 0); }
+    // точка касания внутри клетки — заливка растёт из неё
+    let x = 50, y = 50;
+    if (cell && ev) { const r = cell.getBoundingClientRect(); x = Math.round((ev.clientX - r.left) / r.width * 100); y = Math.round((ev.clientY - r.top) / r.height * 100); }
+    if (stroke.mode === 'erase') { if (cur) ghostCell(cell); delete S.days[k]; }
+    else { S.days[k] = cur && cur.note ? { t: paint, note: cur.note } : { t: paint }; popKeys.set(k, { d: 0, x, y, tap: true }); }
     renderGrid();
   }
 
@@ -662,12 +712,13 @@
   $('#next').onclick = () => goMonth(1);
   $('#today-btn').onclick = () => { const t = new Date(); const d = (t.getFullYear() - view.y) * 12 + t.getMonth() - view.m; if (d) goMonth(d); };
   $('#undo-btn').onclick = undo;
-  $('#settings-btn').onclick = openSettings;
+  $('#settings-btn').onclick = () => { restart($('#settings-btn'), 'tap'); openSettings(); };
+  ['#prev', '#next', '#today-btn', '#undo-btn'].forEach(sel => $(sel).addEventListener('click', () => restart($(sel), 'tap')));
   $('#month-btn').onclick = openMonthPicker;
   $('#next-shift').onclick = () => { const k = $('#next-shift').dataset.k; if (k) openDay(k); };
   $('#income').addEventListener('click', ev => { if (ev.target.closest('[data-fill]')) openAutofill(); });
   $('#backup').addEventListener('click', ev => { if (ev.target.closest('[data-backup]')) exportFile(); });
-  $('#autofill-btn').onclick = () => openAutofill();
+  $('#autofill-btn').onclick = () => { restart($('#autofill-btn'), 'tap'); openAutofill(); };
   document.addEventListener('keydown', e => {
     if (document.querySelector('.sheet-wrap') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
     if (e.key === 'ArrowLeft') goMonth(-1);
@@ -679,7 +730,12 @@
   let toastTimer;
   function toast(msg, action) {
     const el = $('#toast');
-    el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}`;
+    const info = /^(Не |Нужен|В этом месяце нечего|Обновляю|Вышла)/.test(msg);
+    const icon = info
+      ? '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>'
+      : '<svg class="ti ok" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>';
+    el.innerHTML = `${icon}<span class="tm">${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}`;
+    el.classList.remove('show'); void el.offsetWidth;
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('show'));
     const hide = () => { el.classList.remove('show'); setTimeout(() => { el.hidden = true; }, 220); };
@@ -721,11 +777,16 @@
       if (sy == null) return;
       dy = e.touches[0].clientY - sy;
       if (!drag && dy > 8 && sheet.scrollTop <= 0) { drag = true; sheet.style.transition = 'none'; bd.style.transition = 'none'; }
-      if (drag) { e.preventDefault(); const y = Math.max(0, dy); sheet.style.transform = `translateY(${y}px)`; bd.style.opacity = String(Math.max(0, 1 - y / 500)); }
+      if (drag) {
+        e.preventDefault(); const y = Math.max(0, dy);
+        sheet.style.transform = `translateY(${y}px)`; bd.style.opacity = String(Math.max(0, 1 - y / 500));
+        const gb = sheet.querySelector('.grabber'); if (gb) gb.style.width = `${36 + Math.min(y / 5, 28)}px`;
+      }
     }, { passive: false });
     sheet.addEventListener('touchend', () => {
       if (!drag) { sy = null; return; }
       sheet.style.transition = ''; bd.style.transition = '';
+      const gb = sheet.querySelector('.grabber'); if (gb) gb.style.width = '';
       const fast = dy / Math.max(1, Date.now() - t0) > 0.5;
       if (dy > 130 || (fast && dy > 40)) { sheet.style.transform = 'translateY(100%)'; bd.style.opacity = '0'; close(); }
       else { sheet.style.transform = ''; bd.style.opacity = ''; }
@@ -1030,7 +1091,8 @@
             toast(`Тип «${t.name}» обновлён`);
           }
         });
-        root.querySelector('#d-save').onclick = () => {
+        root.querySelector('#d-save').onclick = async ev => {
+          await doneBtn(ev.currentTarget);
           pushUndo();
           const out = entry();
           if (out) { S.days[k] = out; popKeys.set(k, 120); } else delete S.days[k];
@@ -1164,7 +1226,8 @@
         });
         root.querySelector('#a-end').addEventListener('change', ev => { if (ev.target.value) { st.endDate = ev.target.value; draw(); } });
         root.querySelector('#a-over').addEventListener('change', ev => { st.overwrite = ev.target.checked; draw(); });
-        root.querySelector('#a-go').onclick = () => {
+        root.querySelector('#a-go').onclick = async ev => {
+          await doneBtn(ev.currentTarget);
           const pl = plan();
           pushUndo();
           Object.assign(S.days, pl.set);
@@ -1352,7 +1415,8 @@
         };
         r.querySelector('#b-kind').addEventListener('click', ev => { const x = ev.target.closest('button'); if (!x) return; b.kind = x.dataset.k; sync(); });
         r.querySelector('#b-value').addEventListener('input', ev => { b.value = ev.target.value; sync(); });
-        r.querySelector('#b-save').onclick = () => {
+        r.querySelector('#b-save').onclick = async ev => {
+          await doneBtn(ev.currentTarget);
           b.name = r.querySelector('#b-name').value.trim() || (b.kind === 'pct' ? 'Надбавка' : 'Премия');
           b.value = num(b.value);
           const i = st.bonuses.findIndex(x => x.id === b.id);
@@ -1409,7 +1473,8 @@
           t.color = b.dataset.c;
           r.querySelectorAll('#t-colors button').forEach(x => x.classList.toggle('on', x === b));
         });
-        r.querySelector('#t-save').onclick = () => {
+        r.querySelector('#t-save').onclick = async ev => {
+          await doneBtn(ev.currentTarget);
           t.name = r.querySelector('#t-name').value.trim() || 'Смена';
           t.code = (r.querySelector('#t-code').value.trim() || t.name.slice(0, 1)).toUpperCase().slice(0, 3);
           t.work = work.checked;
