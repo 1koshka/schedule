@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="splashing">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,6 +14,16 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1320x2868.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1206x2622.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1290x2796.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1179x2556.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1284x2778.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1170x2532.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1125x2436.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1242x2688.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/828x1792.png">
+<link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/750x1334.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap">
@@ -21,6 +31,32 @@
 </head>
 <body>
 <!--APP-->
+<div id="splash" aria-hidden="true">
+<style>
+  /* Заставка: первый кадр совпадает со стартовой картинкой iOS (тёмный фон, приглушённая сетка по центру) */
+  #splash { position: fixed; inset: 0; z-index: 100; background: #0c0b10; overflow: hidden; transition: opacity .55s cubic-bezier(.22, 1, .36, 1), visibility .55s; animation: sp-safety .01s 5s forwards; }
+  #splash::before { content: ""; position: absolute; inset: -20%; background: radial-gradient(45% 35% at 70% 30%, rgba(139, 123, 255, .26), transparent 70%), radial-gradient(40% 30% at 25% 75%, rgba(242, 155, 192, .10), transparent 70%); opacity: 0; animation: sp-glow 1.4s ease-out .1s forwards; }
+  #splash .sp-logo { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; grid-template-columns: repeat(4, 20px); gap: 6px; transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
+  #splash .sp-logo i { width: 20px; height: 20px; border-radius: 6px; background: #24212e; }
+  #splash .sp-logo i.on { animation: sp-on .55s cubic-bezier(.34, 1.56, .64, 1) both; animation-delay: calc(var(--n) * 70ms + 120ms); }
+  #splash .sp-logo i.today { animation: sp-today .7s cubic-bezier(.34, 1.56, .64, 1) both, sp-ring 1.6s ease-out .95s infinite; animation-delay: .62s, .95s; }
+  #splash .sp-word { position: absolute; left: 0; right: 0; top: calc(50% + 78px); text-align: center; font: 600 24px/1.2 "Geologica", -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -.02em; color: #f2f0f7; animation: sp-rise .7s cubic-bezier(.22, 1, .36, 1) .55s both; }
+  #splash .sp-sub { position: absolute; left: 0; right: 0; top: calc(50% + 112px); text-align: center; font: 500 13px/1.3 "Geologica", -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #8e8a9e; animation: sp-rise .7s cubic-bezier(.22, 1, .36, 1) .7s both; }
+  #splash.out { opacity: 0; visibility: hidden; }
+  #splash.out .sp-logo { transform: translate(-50%, -50%) scale(1.35); }
+  @keyframes sp-on { from { background: #24212e; transform: scale(1); } 35% { background: #24212e; transform: scale(.7); } to { background: #8b7bff; transform: scale(1); } }
+  @keyframes sp-today { from { background: #24212e; transform: scale(1); } 30% { background: #24212e; transform: scale(.6); } 70% { transform: scale(1.25); } to { background: #c9c0ff; transform: scale(1); } }
+  @keyframes sp-ring { 0% { box-shadow: 0 0 0 0 rgba(201, 192, 255, .55); } 100% { box-shadow: 0 0 0 14px rgba(201, 192, 255, 0); } }
+  @keyframes sp-rise { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
+  @keyframes sp-glow { to { opacity: 1; } }
+  @keyframes sp-safety { to { opacity: 0; visibility: hidden; } }
+  html.splashing .app > * { animation-play-state: paused; }
+  @media (prefers-reduced-motion: reduce) { #splash *, #splash::before { animation-duration: .01s !important; animation-delay: 0s !important; } }
+</style>
+<div class="sp-logo"><i class="on" style="--n:0"></i><i class="on" style="--n:1"></i><i style="--n:2"></i><i style="--n:3"></i><i style="--n:1"></i><i style="--n:2"></i><i class="on" style="--n:3"></i><i class="on" style="--n:4"></i><i class="on" style="--n:2"></i><i class="on" style="--n:3"></i><i class="today" style="--n:4"></i><i style="--n:5"></i><i style="--n:3"></i><i style="--n:4"></i><i class="on" style="--n:5"></i><i class="on" style="--n:6"></i></div>
+<div class="sp-word">Смена</div>
+<div class="sp-sub">график и зарплата</div>
+</div>
 <div class="app">
   <header class="top">
     <button class="icon-btn" id="prev" aria-label="Предыдущий месяц">

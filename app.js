@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '23'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '24'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -1684,6 +1684,24 @@
 
   /* ---------- Старт ---------- */
   render();
+  // Заставка: держим, пока грузится шрифт (не дольше 2,2 с), но не меньше 1,4 с, чтобы анимация доиграла
+  (function splash() {
+    const el = $('#splash');
+    const root = document.documentElement;
+    if (!el) { root.classList.remove('splashing'); return; }
+    const t0 = performance.now(), minShow = reduced() ? 300 : 1400;
+    const fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    Promise.race([fontsReady, sleep(2200)])
+      .then(() => sleep(Math.max(0, minShow - (performance.now() - t0))))
+      .then(() => {
+        el.classList.add('out');
+        root.classList.remove('splashing');
+        // после заставки суммы досчитываются у пользователя на глазах
+        shown.gross = 0; shown.hours = 0; shown.shifts = 0; shown.bar = 0;
+        renderSummary();
+        setTimeout(() => el.remove(), 700);
+      });
+  })();
   window.addEventListener('focus', () => renderSummary());
   setInterval(renderNext, 60000);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
