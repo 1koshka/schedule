@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '24'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '25'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -94,12 +94,12 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 8,
+      v: 9,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system', sound: true, haptics: true,
-        bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }],
+        bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }, { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }],
       },
       types: [
         { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#8b7bff', work: true },
@@ -184,8 +184,13 @@
     if (!d.v || d.v < 8) { // новая палитра: прежние цвета типов — в фиолетовые оттенки
       types = types.map(t => OLD_COLORS[String(t.color).toLowerCase()] ? { ...t, color: OLD_COLORS[String(t.color).toLowerCase()] } : t);
     }
+    if (!d.v || d.v < 9) { // доплата за стаж +10% с 13 февраля 2027
+      if (!(settings.bonuses || []).some(b => /стаж/i.test(b.name || ''))) {
+        settings.bonuses = [...(settings.bonuses || []), { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }];
+      }
+    }
     return {
-      v: 8,
+      v: 9,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
@@ -221,7 +226,15 @@
   }
 
   /* ---------- Расчёт ---------- */
-  const pctSum = () => S.settings.bonuses.filter(b => b.kind === 'pct').reduce((a, b) => a + num(b.value), 0);
+  // Надбавка действует с даты «from» и по дату «to» (обе необязательные)
+  const bonusOn = (b, k) => (!b.from || k >= b.from) && (!b.to || k <= b.to);
+  const bonusInMonth = (b, y, m) => {
+    const first = keyOf(y, m, 1), last = keyOf(y, m, new Date(y, m + 1, 0).getDate());
+    return (!b.from || b.from <= last) && (!b.to || b.to >= first);
+  };
+  const pctSum = k => S.settings.bonuses.filter(b => b.kind === 'pct' && bonusOn(b, k)).reduce((a, b) => a + num(b.value), 0);
+  const fmtDayShort = k => { const d = parseKey(k); return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`; };
+  const bonusPeriod = b => b.from && b.to ? `с ${fmtDayShort(b.from)} по ${fmtDayShort(b.to)}` : b.from ? `с ${fmtDayShort(b.from)}` : b.to ? `по ${fmtDayShort(b.to)}` : '';
 
   function dayCalc(key, e) {
     const t = e && typeById(e.t);
@@ -238,13 +251,13 @@
     const nightPay = night * rate * num(st.nightPct) / 100;
     const hol = work && st.holidayOn && holidayName(key) ? base * (num(st.holidayMult) - 1) : 0;
     const extra = num(e.x) + (Array.isArray(e.xs) ? e.xs.reduce((a, x) => a + num(x.a), 0) : 0);
-    const bonus = base * pctSum() / 100;
+    const bonus = base * pctSum(key) / 100;
     return { t, sh, rate, length, brk, hours, night, base, nightPay, hol, extra, bonus, total: base + nightPay + hol + extra + bonus };
   }
 
   function monthCalc(y, m, uptoKey) {
     const prefix = `${y}-${pad(m + 1)}-`;
-    const r = { hours: 0, night: 0, shifts: 0, base: 0, nightPay: 0, hol: 0, holHours: 0, extra: 0, byType: {} };
+    const r = { hours: 0, night: 0, shifts: 0, base: 0, nightPay: 0, hol: 0, holHours: 0, extra: 0, byType: {}, bBase: {} };
     for (const [k, e] of Object.entries(S.days)) {
       if (!k.startsWith(prefix) || (uptoKey && k > uptoKey)) continue;
       const c = dayCalc(k, e);
@@ -253,10 +266,11 @@
       if (c.t.work) r.shifts++;
       r.hours += c.hours; r.night += c.night; r.base += c.base; r.nightPay += c.nightPay;
       r.hol += c.hol; if (c.hol) r.holHours += c.hours; r.extra += c.extra;
+      for (const b of S.settings.bonuses) if (b.kind === 'pct' && bonusOn(b, k)) r.bBase[b.id] = (r.bBase[b.id] || 0) + c.base;
     }
     r.bonuses = S.settings.bonuses.map(b => ({
       ...b, value: num(b.value),
-      amount: b.kind === 'pct' ? r.base * num(b.value) / 100 : (r.shifts > 0 ? num(b.value) : 0),
+      amount: b.kind === 'pct' ? (r.bBase[b.id] || 0) * num(b.value) / 100 : (r.shifts > 0 && bonusInMonth(b, y, m) ? num(b.value) : 0),
     }));
     r.bonusTotal = r.bonuses.reduce((a, b) => a + b.amount, 0);
     r.gross = r.base + r.nightPay + r.hol + r.extra + r.bonusTotal;
@@ -633,7 +647,11 @@
     if (r.base) rows.push(`<div class="row"><span>По ставке<small>${fmtH(r.hours)} ч оплачено × ${fmtMoney(st.rate)}</small></span><b>${fmtMoney(r.base)}</b></div>`);
     if (r.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(st.nightPct))}%<small>${fmtH(r.night)} ч</small></span><b>${fmtMoney(r.nightPay)}</b></div>`);
     if (r.hol) rows.push(`<div class="row"><span>Праздничные ×${fmtH(num(st.holidayMult))}<small>${fmtH(r.holHours)} ч в праздники</small></span><b>${fmtMoney(r.hol)}</b></div>`);
-    for (const b of r.bonuses) if (b.amount) rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}</small></span><b>${fmtMoney(b.amount)}</b></div>`);
+    const mPrefix = `${y}-${pad(m + 1)}-`;
+    for (const b of r.bonuses) if (b.amount) {
+      const part = (b.from && b.from.startsWith(mPrefix)) || (b.to && b.to.startsWith(mPrefix));
+      rows.push(`<div class="row"><span>${esc(b.name)}<small>${b.kind === 'pct' ? `${fmtH(b.value)}% от ставки` : 'в месяц'}${part ? ` · ${bonusPeriod(b)}` : ''}</small></span><b>${fmtMoney(b.amount)}</b></div>`);
+    }
     if (r.extra) rows.push(`<div class="row"><span>Разовые доплаты и вычеты</span><b>${fmtMoney(r.extra)}</b></div>`);
     if (rows.length) {
       rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}</span><b>${fmtMoney(r.gross)}</b></div>`);
@@ -1147,7 +1165,7 @@
           // автоматические надбавки этого дня
           const rows = [];
           if (c && c.base) {
-            for (const b of S.settings.bonuses) if (b.kind === 'pct' && num(b.value)) rows.push(`<div class="row"><span>${esc(b.name)}<small>${fmtH(num(b.value))}% от ставки</small></span><b>+${fmtMoney(c.base * num(b.value) / 100)}</b></div>`);
+            for (const b of S.settings.bonuses) if (b.kind === 'pct' && num(b.value) && bonusOn(b, k)) rows.push(`<div class="row"><span>${esc(b.name)}<small>${fmtH(num(b.value))}% от ставки</small></span><b>+${fmtMoney(c.base * num(b.value) / 100)}</b></div>`);
             if (c.nightPay) rows.push(`<div class="row"><span>Ночные +${fmtH(num(S.settings.nightPct))}%<small>${fmtH(c.night)} ч</small></span><b>+${fmtMoney(c.nightPay)}</b></div>`);
           }
           const auto = root.querySelector('#d-auto');
@@ -1452,7 +1470,7 @@
             const amt = (m.bonuses.find(x => x.id === b.id) || {}).amount || 0;
             return `<button class="typerow" data-bonus="${esc(b.id)}">
               <span class="chip-sw"><span class="sw" style="--c:var(--good)">${b.kind === 'pct' ? '%' : '₸'}</span></span>
-              <span><b>${esc(b.name || 'Без названия')}</b><small>${b.kind === 'pct' ? `${fmtH(num(b.value))}% от ставки` : `${fmtMoney(num(b.value))} в месяц`}${amt ? ` · за ${MONTHS[view.m].toLowerCase()} ${fmtMoney(amt)}` : ''}</small></span>
+              <span><b>${esc(b.name || 'Без названия')}</b><small>${b.kind === 'pct' ? `${fmtH(num(b.value))}% от ставки` : `${fmtMoney(num(b.value))} в месяц`}${bonusPeriod(b) ? ` · ${bonusPeriod(b)}` : ''}${amt ? ` · за ${MONTHS[view.m].toLowerCase()} ${fmtMoney(amt)}` : ''}</small></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
             </button>`;
           }).join('') + '<button class="addline" data-bonus="">+ Добавить надбавку или премию</button>';
@@ -1518,6 +1536,11 @@
       <div class="field">Как считается
         <span class="seg wide" id="b-kind"><button data-k="pct">% от ставки</button><button data-k="fixed">Сумма в месяц</button></span></div>
       <label class="field"><span id="b-vlabel"></span><span class="inp-unit"><input id="b-value" inputmode="decimal" value="${esc(b.value === '' ? '' : nf2.format(num(b.value)))}" placeholder="0"><i id="b-unit"></i></span></label>
+      <div class="fields2">
+        <label class="field">Действует с<input type="date" id="b-from" value="${esc(b.from || '')}"></label>
+        <label class="field">по<input type="date" id="b-to" value="${esc(b.to || '')}"></label>
+      </div>
+      <p class="hint">Даты можно не указывать — тогда надбавка действует всегда.</p>
       <div class="day-total" id="b-preview"></div>
       <div class="row-btns">${isNew ? '' : '<button class="btn danger" id="b-del">Удалить</button>'}<button class="btn primary" id="b-save">Сохранить</button></div>`, {
       onMount(api) {
@@ -1526,16 +1549,30 @@
           r.querySelectorAll('#b-kind button').forEach(x => x.classList.toggle('on', x.dataset.k === b.kind));
           r.querySelector('#b-vlabel').textContent = b.kind === 'pct' ? 'Процент от оплаты по ставке' : 'Сумма за месяц (если в месяце есть смены)';
           r.querySelector('#b-unit').textContent = b.kind === 'pct' ? '%' : '₸';
-          const m = monthCalc(view.y, view.m);
-          const amt = b.kind === 'pct' ? m.base * num(b.value) / 100 : (m.shifts ? num(b.value) : 0);
-          r.querySelector('#b-preview').innerHTML = `<span>За ${MONTHS[view.m].toLowerCase()}</span><b>${fmtMoney(amt)}</b>`;
+          // предпросмотр: ближайший месяц, где надбавка уже действует (начиная с открытого)
+          let y = view.y, m = view.m;
+          for (let i = 0; i < 24 && !bonusInMonth(b, y, m); i++) { m++; if (m > 11) { m = 0; y++; } }
+          const prefix = `${y}-${pad(m + 1)}-`;
+          let base = 0, shifts = 0;
+          for (const [k, e] of Object.entries(S.days)) {
+            if (!k.startsWith(prefix)) continue;
+            const c = dayCalc(k, e); if (!c || !c.t.work) continue;
+            shifts++; if (bonusOn(b, k)) base += c.base;
+          }
+          const amt = b.kind === 'pct' ? base * num(b.value) / 100 : (shifts && bonusInMonth(b, y, m) ? num(b.value) : 0);
+          r.querySelector('#b-preview').innerHTML = `<span>За ${MONTHS[m].toLowerCase()}${y !== new Date().getFullYear() ? ' ' + y : ''}</span><b>${fmtMoney(amt)}</b>`;
         };
         r.querySelector('#b-kind').addEventListener('click', ev => { const x = ev.target.closest('button'); if (!x) return; b.kind = x.dataset.k; sync(); });
         r.querySelector('#b-value').addEventListener('input', ev => { b.value = ev.target.value; sync(); });
+        r.querySelector('#b-from').addEventListener('change', ev => { b.from = ev.target.value || undefined; sync(); });
+        r.querySelector('#b-to').addEventListener('change', ev => { b.to = ev.target.value || undefined; sync(); });
         r.querySelector('#b-save').onclick = async ev => {
           await doneBtn(ev.currentTarget);
           b.name = r.querySelector('#b-name').value.trim() || (b.kind === 'pct' ? 'Надбавка' : 'Премия');
           b.value = num(b.value);
+          if (!b.from) delete b.from;
+          if (!b.to) delete b.to;
+          if (b.from && b.to && b.to < b.from) [b.from, b.to] = [b.to, b.from];
           const i = st.bonuses.findIndex(x => x.id === b.id);
           if (i < 0) st.bonuses.push(b); else st.bonuses[i] = b;
           api.close(); done();
