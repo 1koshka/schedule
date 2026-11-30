@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '21'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '22'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -98,7 +98,7 @@
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
-        cell: 'hours', theme: 'system',
+        cell: 'hours', theme: 'system', sound: true,
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }],
       },
       types: [
@@ -214,6 +214,7 @@
   }
   function undo() {
     if (!undoStack.length) return;
+    Sound.undo();
     S.days = JSON.parse(undoStack.pop());
     save(); render();
     $('#undo-btn').hidden = !undoStack.length;
@@ -297,9 +298,80 @@
     };
     requestAnimationFrame(step);
   }
+  /* ---------- Звуки ---------- */
+  // Синтезируются на лету (Web Audio), файлов нет. На iOS 17+ — «фоновые»:
+  // молчат в беззвучном режиме и не прерывают музыку.
+  const Sound = (() => {
+    let ctx = null, master = null;
+    const enabled = () => S.settings.sound !== false;
+    function init() {
+      if (ctx) return ctx;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) { /* нет API */ }
+      try {
+        ctx = new AC();
+        master = ctx.createGain(); master.gain.value = 0.55;
+        const comp = ctx.createDynamicsCompressor();
+        master.connect(comp); comp.connect(ctx.destination);
+      } catch (e) { ctx = null; }
+      return ctx;
+    }
+    function tone(freq, { t = 0, dur = 0.1, type = 'sine', gain = 0.08, attack = 0.005, glide = 0 } = {}) {
+      const c = init(); if (!c) return;
+      if (c.state === 'suspended') c.resume();
+      const at = c.currentTime + 0.005 + t;
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, at);
+      if (glide) o.frequency.exponentialRampToValueAtTime(freq * glide, at + dur);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(gain, at + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g); g.connect(master);
+      o.start(at); o.stop(at + dur + 0.03);
+    }
+    function whoosh(up) {
+      const c = init(); if (!c) return;
+      if (c.state === 'suspended') c.resume();
+      const dur = 0.24, at = c.currentTime + 0.005;
+      const buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource(); src.buffer = buf;
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
+      f.frequency.setValueAtTime(up ? 700 : 2400, at);
+      f.frequency.exponentialRampToValueAtTime(up ? 2400 : 700, at + dur);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.05, at + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(at); src.stop(at + dur);
+    }
+    // ноты пентатоники: при проведении пальцем по дням звук поднимается
+    const NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+    const play = fn => (...a) => { if (enabled()) try { fn(...a); } catch (e) { /* звук не обязателен */ } };
+    return {
+      tap: play(i => { const f = NOTES[Math.min(i, NOTES.length - 1)]; tone(f, { dur: 0.14, gain: 0.07 }); tone(f * 2, { dur: 0.05, gain: 0.015, type: 'triangle' }); }),
+      erase: play(() => tone(392, { dur: 0.13, gain: 0.06, glide: 0.6 })),
+      done: play(() => { tone(659.25, { dur: 0.16, gain: 0.07 }); tone(987.77, { t: 0.09, dur: 0.26, gain: 0.07 }); }),
+      cascade: play(n => { const k = Math.min(n, 7); for (let i = 0; i < k; i++) tone(NOTES[i], { t: i * 0.05, dur: 0.16, gain: 0.045 }); }),
+      select: play(() => tone(740, { dur: 0.06, gain: 0.04, type: 'triangle' })),
+      toggle: play(on => tone(on ? 1175 : 880, { dur: 0.05, gain: 0.045, type: 'triangle' })),
+      swipe: play(dir => whoosh(dir > 0)),
+      open: play(() => tone(392, { dur: 0.12, gain: 0.035, glide: 1.5 })),
+      close: play(() => tone(587, { dur: 0.1, gain: 0.03, glide: 0.66 })),
+      undo: play(() => tone(880, { dur: 0.12, gain: 0.05, glide: 0.5 })),
+      info: play(() => tone(440, { dur: 0.18, gain: 0.05 })),
+      unlock: () => { if (enabled()) { const c = init(); if (c && c.state === 'suspended') c.resume(); } },
+    };
+  })();
+
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Кнопка превращается в галочку, потом действие продолжается
-  async function doneBtn(btn) {
+  async function doneBtn(btn, quiet) {
+    if (!quiet) Sound.done();
     if (!btn || reduced()) return;
     btn.style.width = `${btn.offsetWidth}px`;
     btn.classList.add('done');
@@ -618,6 +690,7 @@
     if (view.m < 0) { view.m = 11; view.y--; }
     if (view.m > 11) { view.m = 0; view.y++; }
     render();
+    Sound.swipe(delta);
     restart($('#month-btn'), delta > 0 ? 'tick-next' : 'tick-prev');
     grid.classList.remove('anim-next', 'anim-prev');
     restart(grid, delta > 0 ? 'anim-next' : 'anim-prev');
@@ -657,8 +730,8 @@
     // точка касания внутри клетки — заливка растёт из неё
     let x = 50, y = 50;
     if (cell && ev) { const r = cell.getBoundingClientRect(); x = Math.round((ev.clientX - r.left) / r.width * 100); y = Math.round((ev.clientY - r.top) / r.height * 100); }
-    if (stroke.mode === 'erase') { if (cur) ghostCell(cell); delete S.days[k]; }
-    else { S.days[k] = cur && cur.note ? { t: paint, note: cur.note } : { t: paint }; popKeys.set(k, { d: 0, x, y, tap: true }); }
+    if (stroke.mode === 'erase') { if (cur) { ghostCell(cell); Sound.erase(); } delete S.days[k]; }
+    else { S.days[k] = cur && cur.note ? { t: paint, note: cur.note } : { t: paint }; popKeys.set(k, { d: 0, x, y, tap: true }); Sound.tap(stroke.seen.size - 1); }
     renderGrid();
   }
 
@@ -715,6 +788,18 @@
   $('#settings-btn').onclick = () => { restart($('#settings-btn'), 'tap'); openSettings(); };
   ['#prev', '#next', '#today-btn', '#undo-btn'].forEach(sel => $(sel).addEventListener('click', () => restart($(sel), 'tap')));
   $('#month-btn').onclick = openMonthPicker;
+  // Звук выбора: кнопки смен, сегменты, месяцы, цвета; щелчок переключателей
+  document.addEventListener('click', ev => {
+    if (ev.target.closest('.chip:not(.used .chip), .seg button, .mcell, .colors button')) Sound.select();
+  }, true);
+  document.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t.matches && t.matches('.toggle input')) {
+      if (t.dataset.s === 'sound') { if (t.checked) setTimeout(() => Sound.toggle(true), 0); }
+      else Sound.toggle(t.checked);
+    }
+  }, true);
+  ['touchstart', 'pointerdown'].forEach(e => document.addEventListener(e, () => Sound.unlock(), { once: true, passive: true }));
   $('#next-shift').onclick = () => { const k = $('#next-shift').dataset.k; if (k) openDay(k); };
   $('#income').addEventListener('click', ev => { if (ev.target.closest('[data-fill]')) openAutofill(); });
   $('#backup').addEventListener('click', ev => { if (ev.target.closest('[data-backup]')) exportFile(); });
@@ -736,6 +821,7 @@
       : '<svg class="ti ok" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>';
     el.innerHTML = `${icon}<span class="tm">${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}`;
     el.classList.remove('show'); void el.offsetWidth;
+    if (info) Sound.info();
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('show'));
     const hide = () => { el.classList.remove('show'); setTimeout(() => { el.hidden = true; }, 220); };
@@ -753,9 +839,11 @@
     document.body.appendChild(wrap);
     document.documentElement.classList.add('locked');
     requestAnimationFrame(() => wrap.classList.add('open'));
+    Sound.open();
     let closed = false;
     const close = () => {
       if (closed) return; closed = true;
+      Sound.close();
       wrap.classList.remove('open');
       setTimeout(() => {
         wrap.remove();
@@ -1228,6 +1316,7 @@
         root.querySelector('#a-over').addEventListener('change', ev => { st.overwrite = ev.target.checked; draw(); });
         root.querySelector('#a-go').onclick = async ev => {
           await doneBtn(ev.currentTarget);
+          Sound.cascade(plan().count);
           const pl = plan();
           pushUndo();
           Object.assign(S.days, pl.set);
@@ -1289,6 +1378,7 @@
       <div class="group">
         <div class="line"><span>В клетке дня</span>${seg('cell', [['hours', 'Часы'], ['money', 'Сумма'], ['none', 'Ничего']])}</div>
         <div class="line"><span>Тема</span>${seg('theme', [['system', 'Авто'], ['dark', 'Тёмная'], ['light', 'Светлая']])}</div>
+        ${toggleLine('sound', 'Звуки интерфейса', 'тихие; в беззвучном режиме молчат')}
       </div>
       <h3>Резервная копия</h3>
       <div class="group">
