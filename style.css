@@ -104,10 +104,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .weekdays .we { color: var(--weekend); }
 .grid { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .grid.painting { touch-action: none; }
-.grid.anim-next { animation: in-next .38s var(--ease); }
-.grid.anim-prev { animation: in-prev .38s var(--ease); }
-@keyframes in-next { from { transform: translateX(36px); opacity: 0; } }
-@keyframes in-prev { from { transform: translateX(-36px); opacity: 0; } }
 
 .cell {
   position: relative;
@@ -130,7 +126,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .cell .code { position: absolute; top: 6px; right: 7px; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: color-mix(in srgb, var(--c) 80%, var(--fg)); }
 .cell .info { font-size: 11px; font-weight: 600; color: color-mix(in srgb, var(--c) 55%, var(--fg)); }
 .cell .dot { position: absolute; bottom: 8px; right: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--fg); opacity: .55; }
-.cell.today { box-shadow: inset 0 0 0 1.5px var(--violet), 0 6px 18px -8px var(--glow); }
+.cell.today { box-shadow: inset 0 0 0 1.5px var(--violet); }
 .cell.today:not(.has) .num { color: var(--violet); }
 .cell:active { transform: scale(.95); }
 @media (hover: hover) { .cell:not(.has):hover { background: var(--surface); } }
@@ -215,7 +211,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .used .chip { height: 32px; font-size: 12.5px; background: var(--surface-2); padding-right: 12px; }
 .used .chip .sw { min-width: 22px; height: 22px; }
 .empty { color: var(--muted); font-size: 14px; margin: 0; }
-.foot { margin: 6px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
 
 /* ---------- Тост ---------- */
 .toast {
@@ -410,8 +405,6 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .next-txt b { font-weight: 600; font-size: 14.5px; }
 .next-txt small { color: var(--muted); font-size: 12.5px; }
 .pulse { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--violet)); flex: none; margin: 0 4px; }
-.pulse.live::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--c, var(--violet)); opacity: 0; animation: pulse 1.8s ease-out infinite; }
-@keyframes pulse { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.4); opacity: 0; } }
 
 /* Пустой месяц */
 .big.muted { color: var(--muted); }
@@ -465,17 +458,11 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 
 /* ---------- Плавные переходы ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-@keyframes rise2 { from { opacity: 0; transform: translateY(10px); } }
 /* Первый запуск: экран собирается сверху вниз (календарь не трогаем — он ездит при свайпе) */
 .app > :not(.grid) { animation: rise .6s var(--ease) both; }
 .app > :nth-child(2) { animation-delay: .03s; } .app > :nth-child(3) { animation-delay: .06s; }
 .app > :nth-child(5) { animation-delay: .1s; } .app > :nth-child(6) { animation-delay: .13s; }
 .app > :nth-child(7) { animation-delay: .16s; } .app > :nth-child(n+8) { animation-delay: .19s; }
-/* Смена месяца: блоки ниже календаря мягко поднимаются друг за другом */
-.app > .swap { animation: rise2 .45s var(--ease) both !important; }
-.app > #income.swap { animation-delay: .04s !important; }
-.app > #tiles.swap { animation-delay: .08s !important; }
-.app > #breakdown.swap { animation-delay: .12s !important; }
 /* Отметка дня: цвет заливается кругом из точки касания, клетка пружинит; по графику — волной */
 .cell { isolation: isolate; }
 .cell.pop { background: transparent; animation: bump .55s var(--spring) both; animation-delay: var(--d, 0ms); }
@@ -502,13 +489,11 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .sheet-wrap.open .sheet > :nth-child(5) { animation-delay: .11s; }
 .sheet-wrap.open .sheet > :nth-child(6) { animation-delay: .14s; }
 .sheet-wrap.open .sheet > :nth-child(n+7) { animation-delay: .17s; }
-/* Новое содержимое внутри окна (смена вида смены) */
-.sheet .fade { animation: rise2 .35s var(--ease) both !important; animation-delay: 0s !important; }
 /* Мягкие смены состояния */
 .chip, .seg button, .toggle i, .toggle i::after, .icon-btn, .btn, .pill { transition-timing-function: var(--ease); }
 .chip { transition-duration: .25s; }
 @media (prefers-reduced-motion: reduce) {
-  .cell.pop, .app > *, .sheet-wrap.open .sheet > *, .sheet .fade { animation: none !important; }
+  .cell.pop, .app > *, .sheet-wrap.open .sheet > * { animation: none !important; }
 }
 
 /* ---------- Анимации ---------- */
@@ -517,20 +502,7 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
   :root { --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1.004 83.8%, 1); }
 }
 
-/* Название месяца перелистывается вверх или вниз */
-#month-btn.tick-next .mrow, #month-btn.tick-next .yr { animation: tickUp .5s var(--ease) both; }
-#month-btn.tick-prev .mrow, #month-btn.tick-prev .yr { animation: tickDown .5s var(--ease) both; }
-#month-btn .yr { animation-delay: .03s !important; }
-@keyframes tickUp { from { transform: translateY(70%); opacity: 0; filter: blur(4px); } }
-@keyframes tickDown { from { transform: translateY(-70%); opacity: 0; filter: blur(4px); } }
 
-/* Сегодня мягко «дышит» */
-.cell.today { animation: breathe 3.2s ease-in-out infinite; }
-@keyframes breathe {
-  0%, 100% { box-shadow: inset 0 0 0 1.5px var(--violet), 0 0 0 0 var(--glow); }
-  50% { box-shadow: inset 0 0 0 1.5px var(--violet), 0 0 18px 2px var(--glow); }
-}
-.cell.today.pop { animation: bump .55s var(--spring) both, breathe 3.2s ease-in-out .6s infinite; }
 
 /* Идёт смена: кольцо прогресса */
 .ring { position: relative; width: 34px; height: 34px; flex: none; display: grid; place-items: center; }
@@ -632,7 +604,6 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 
 /* ---------- Шлифовка, этап 3: движение ---------- */
 /* «Сегодня» дышит прозрачностью свечения, а не перерисовкой тени — дешевле для батареи */
-.cell.today { animation: none; box-shadow: inset 0 0 0 1.5px var(--violet); }
 .cell.today:not(.tap)::after {
   content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
   box-shadow: 0 0 18px 2px var(--glow); opacity: 0; animation: glow 3.2s ease-in-out infinite;

@@ -1,9 +1,8 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '28'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '29'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
   const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -199,13 +198,44 @@
       days,
     };
   }
-  function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) return normalize(JSON.parse(raw)); } catch (e) { /* пусто */ }
-    return seed();
+  /* Хранение: основная запись + запасная копия «на вчера».
+     Если основная запись повреждена, она откладывается отдельно, а данные берутся из запасной. */
+  const KEY_PREV = KEY + '.prev', KEY_PREV_DAY = KEY + '.prevDay', KEY_BROKEN = KEY + '.broken';
+  let loadNote = null;
+  function fromPrev() {
+    try { const raw = localStorage.getItem(KEY_PREV); if (raw) { const d = normalize(JSON.parse(raw)); loadNote = 'restored'; return d; } } catch (e) { /* нет копии */ }
+    return null;
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* хранилище недоступно */ } }
+  function load() {
+    let raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (e) { loadNote = 'nostorage'; return seed(); }
+    if (!raw) return seed();
+    try { return normalize(JSON.parse(raw)); } catch (e) {
+      try { localStorage.setItem(KEY_BROKEN, raw); } catch (_) { /* места нет */ }
+      const prev = fromPrev();
+      if (prev) return prev;
+      loadNote = 'broken';
+      return normalize({});
+    }
+  }
+  let saveWarned = false;
+  function save() {
+    try {
+      // первая запись за день: сохранённое состояние становится запасной копией
+      const day = keyOfDate(new Date());
+      if (localStorage.getItem(KEY_PREV_DAY) !== day) {
+        const cur = localStorage.getItem(KEY);
+        if (cur) { localStorage.setItem(KEY_PREV, cur); localStorage.setItem(KEY_PREV_DAY, day); }
+      }
+      localStorage.setItem(KEY, JSON.stringify(S));
+      saveWarned = false;
+    } catch (e) {
+      if (!saveWarned) { saveWarned = true; setTimeout(() => toast('Не получилось сохранить на телефоне. Сделайте копию в настройках'), 0); }
+    }
+  }
 
   let S = load();
+  if (loadNote === 'restored') { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* места нет */ } }
   const now = new Date();
   const view = { y: now.getFullYear(), m: now.getMonth() };
   let paint = null;          // id типа, 'erase' или null
@@ -406,8 +436,6 @@
       select: play(() => tone(740, { dur: 0.06, gain: 0.04, type: 'triangle' }), 'tap'),
       toggle: play(on => tone(on ? 1175 : 880, { dur: 0.05, gain: 0.045, type: 'triangle' })),
       swipe: play(dir => whoosh(dir > 0), 'tap'),
-      open: play(() => tone(392, { dur: 0.12, gain: 0.035, glide: 1.5 })),
-      close: play(() => tone(587, { dur: 0.1, gain: 0.03, glide: 0.66 })),
       undo: play(() => tone(880, { dur: 0.12, gain: 0.05, glide: 0.5 }), 'tap'),
       info: play(() => tone(440, { dur: 0.18, gain: 0.05 }), 'double'),
       unlock: () => { if (enabled()) { const c = init(); if (c && c.state !== 'running') c.resume(); } },
@@ -893,7 +921,7 @@
   let toastTimer;
   function toast(msg, action) {
     const el = $('#toast');
-    const info = /^(Не |Нужен|В этом месяце нечего|Обновляю|Вышла)/.test(msg);
+    const info = /^(Не |Нужен|В этом месяце нечего|Обновляю|Вышла|Сохранённые данные повреждены|Что-то пошло|Нет доступа)/.test(msg);
     const icon = info
       ? '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>'
       : '<svg class="ti ok" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>';
@@ -1754,6 +1782,22 @@
     const v = await remoteVersion();
     if (v && +v > +APP_VERSION) toast(`Вышла новая версия ${v}`, { label: 'Обновить', fn: forceUpdate });
   }
+
+  /* ---------- Надёжность ---------- */
+  // Просим систему не удалять данные приложения при нехватке места
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* нет API */ }
+  // Сообщаем о проблемах с данными после заставки
+  setTimeout(() => {
+    if (loadNote === 'restored') toast('Данные восстановлены из запасной копии');
+    else if (loadNote === 'broken') toast('Сохранённые данные повреждены. Восстановите их из резервной копии в настройках');
+    else if (loadNote === 'nostorage') toast('Нет доступа к памяти телефона: изменения не сохранятся');
+  }, 2200);
+  // Неожиданная ошибка — сказать один раз, без потери данных
+  let errShown = false;
+  window.addEventListener('error', e => {
+    if (errShown || !e.filename || !/app\.js/.test(e.filename)) return;
+    errShown = true; toast('Что-то пошло не так. Перезапустите приложение — данные сохранены');
+  });
 
   /* ---------- Старт ---------- */
   applyTheme();
