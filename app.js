@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '27'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '28'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -365,7 +365,7 @@
     }
     function tone(freq, { t = 0, dur = 0.1, type = 'sine', gain = 0.08, attack = 0.005, glide = 0 } = {}) {
       const c = init(); if (!c) return;
-      if (c.state === 'suspended') c.resume();
+      if (c.state !== 'running') c.resume();
       const at = c.currentTime + 0.005 + t;
       const o = c.createOscillator(), g = c.createGain();
       o.type = type;
@@ -379,7 +379,7 @@
     }
     function whoosh(up) {
       const c = init(); if (!c) return;
-      if (c.state === 'suspended') c.resume();
+      if (c.state !== 'running') c.resume();
       const dur = 0.24, at = c.currentTime + 0.005;
       const buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate);
       const d = buf.getChannelData(0);
@@ -390,7 +390,7 @@
       f.frequency.exponentialRampToValueAtTime(up ? 2400 : 700, at + dur);
       const g = c.createGain();
       g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(0.05, at + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.035, at + 0.05);
       g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
       src.connect(f); f.connect(g); g.connect(master);
       src.start(at); src.stop(at + dur);
@@ -410,7 +410,7 @@
       close: play(() => tone(587, { dur: 0.1, gain: 0.03, glide: 0.66 })),
       undo: play(() => tone(880, { dur: 0.12, gain: 0.05, glide: 0.5 }), 'tap'),
       info: play(() => tone(440, { dur: 0.18, gain: 0.05 }), 'double'),
-      unlock: () => { if (enabled()) { const c = init(); if (c && c.state === 'suspended') c.resume(); } },
+      unlock: () => { if (enabled()) { const c = init(); if (c && c.state !== 'running') c.resume(); } },
     };
   })();
 
@@ -436,10 +436,29 @@
     g.addEventListener('animationend', () => g.remove());
     setTimeout(() => g.remove(), 800);
   }
-  const restart = (el, cls) => { if (!el || reduced()) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+  // Перезапуск CSS-анимации класса без принудительного пересчёта вёрстки: снять класс и вернуть в следующем кадре
+  const restart = (el, cls) => {
+    if (!el || reduced()) return;
+    el.classList.remove(cls);
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add(cls)));
+  };
+  // Анимации через Web Animations API: стартуют сразу, идут на видеокарте, вёрстку не дёргают
+  const EASE = 'cubic-bezier(.22, 1, .36, 1)';
+  const KF = {
+    rise: [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+    inNext: [{ opacity: 0, transform: 'translateX(36px)' }, { opacity: 1, transform: 'none' }],
+    inPrev: [{ opacity: 0, transform: 'translateX(-36px)' }, { opacity: 1, transform: 'none' }],
+    tickUp: [{ opacity: 0, transform: 'translateY(70%)', filter: 'blur(4px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }],
+    tickDown: [{ opacity: 0, transform: 'translateY(-70%)', filter: 'blur(4px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }],
+  };
+  function play(el, kf, duration = 400, delay = 0) {
+    if (!el || reduced() || !el.animate) return;
+    el.getAnimations && el.getAnimations().forEach(a => { if (a.id === 'smena') a.cancel(); });
+    const a = el.animate(KF[kf], { duration, delay, easing: EASE, fill: 'backwards' });
+    a.id = 'smena';
+  }
 
   function render() {
-    applyTheme();
     renderHeader(); renderGrid(); renderChips(); renderSummary();
   }
 
@@ -750,10 +769,10 @@
     if (view.m > 11) { view.m = 0; view.y++; }
     render();
     Sound.swipe(delta);
-    restart($('#month-btn'), delta > 0 ? 'tick-next' : 'tick-prev');
-    grid.classList.remove('anim-next', 'anim-prev');
-    restart(grid, delta > 0 ? 'anim-next' : 'anim-prev');
-    ['#next-shift', '#income', '#tiles', '#breakdown'].forEach(sel => restart($(sel), 'swap'));
+    play($('#month-btn .mrow'), delta > 0 ? 'tickUp' : 'tickDown', 480);
+    play($('#month-btn .yr'), delta > 0 ? 'tickUp' : 'tickDown', 480, 30);
+    play(grid, delta > 0 ? 'inNext' : 'inPrev', 380);
+    ['#next-shift', '#income', '#tiles', '#breakdown'].forEach((sel, i) => { const el = $(sel); if (el && !el.hidden) play(el, 'rise', 420, i * 40); });
   }
 
   /* ---------- Календарь: касания ---------- */
@@ -898,11 +917,9 @@
     document.body.appendChild(wrap);
     document.documentElement.classList.add('locked');
     requestAnimationFrame(() => wrap.classList.add('open'));
-    Sound.open();
     let closed = false;
     const close = () => {
       if (closed) return; closed = true;
-      Sound.close();
       wrap.classList.remove('open');
       setTimeout(() => {
         wrap.remove();
@@ -1160,7 +1177,7 @@
           w = t && t.work ? workState(t, sel === e0?.t ? e0 : null) : null;
           box.innerHTML = w ? workCardHtml(w, `Ставка в час${num(t.rate) > 0 ? ` (у типа ${fmtMoney(t.rate)})` : ''}`) : '';
           if (w) bindWorkCard(box, w, update);
-          restart(box, 'fade');
+          play(box, 'rise', 320);
           root.querySelector('#d-add').hidden = !t;
           root.querySelector('#d-holline').hidden = !(t && t.work);
           root.querySelector('#d-noteline').hidden = !t;
@@ -1476,6 +1493,7 @@
           const b = ev.target.closest('button'); if (!b) return;
           st[s.dataset.seg] = b.dataset.v;
           s.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+          if (s.dataset.seg === 'theme') applyTheme();
           changed();
         }));
 
@@ -1533,7 +1551,7 @@
         };
         root.querySelector('#s-reset').onclick = async () => {
           if (!await ask('Удалить все смены и настройки на этом устройстве? Это нельзя отменить.', 'Удалить всё')) return;
-          S = defaults(); undoStack.length = 0; $('#undo-btn').hidden = true; paint = null;
+          S = defaults(); undoStack.length = 0; $('#undo-btn').hidden = true; paint = null; applyTheme();
           save(); render(); api.close(); toast('Данные удалены');
         };
 
@@ -1702,10 +1720,10 @@
     const n = Object.keys(data.days).length;
     if (!await ask(`Заменить данные на этом телефоне копией? В копии ${n} ${plural(n, ['отметка', 'отметки', 'отметок'])}.`, 'Заменить', false)) return false;
     const before = JSON.stringify(S);
-    S = data; paint = null; undoStack.length = 0; $('#undo-btn').hidden = true;
+    S = data; paint = null; undoStack.length = 0; $('#undo-btn').hidden = true; applyTheme();
     save(); render();
     parent && parent.close();
-    toast(`Загружено: ${n} ${plural(n, ['отметка', 'отметки', 'отметок'])}`, { label: 'Вернуть как было', fn: () => { S = normalize(JSON.parse(before)); save(); render(); toast('Данные возвращены'); } });
+    toast(`Загружено: ${n} ${plural(n, ['отметка', 'отметки', 'отметок'])}`, { label: 'Вернуть как было', fn: () => { S = normalize(JSON.parse(before)); applyTheme(); save(); render(); toast('Данные возвращены'); } });
     return true;
   }
 
@@ -1738,6 +1756,7 @@
   }
 
   /* ---------- Старт ---------- */
+  applyTheme();
   render();
   // Заставка: держим, пока грузится шрифт (не дольше 2,2 с), но не меньше 1,4 с, чтобы анимация доиграла
   (function splash() {
