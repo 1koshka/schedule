@@ -13,6 +13,7 @@
   --fg: #f2f0f7;
   --muted: #8e8a9e;
   --violet: #8b7bff;
+  --violet-fill: #6a55f0; /* заливки с белым текстом: контраст 5:1 */
   --lavender: #c9c0ff;
   --rose: #f29bc0;
   --on-violet: #ffffff;
@@ -38,16 +39,16 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --bg: #f6f5fa; --surface: #ffffff; --surface-2: #efedf6; --line: #e5e2ee;
-    --fg: #16141d; --muted: #6f6a82; --violet: #6a55f0; --lavender: #5d4fd0; --rose: #d14d86;
-    --weekend: #8a80ae; --backdrop: rgba(22, 20, 29, .32); --shadow: 0 24px 60px rgba(40, 30, 90, .16);
+    --fg: #16141d; --muted: #66617a; --violet: #5f4ae6; --violet-fill: #5f4ae6; --lavender: #5d4fd0; --rose: #c13f78;
+    --weekend: #5d5383; --backdrop: rgba(22, 20, 29, .32); --shadow: 0 24px 60px rgba(40, 30, 90, .16);
     --glow: rgba(106, 85, 240, .16);
     color-scheme: light;
   }
 }
 :root[data-theme="light"] {
   --bg: #f6f5fa; --surface: #ffffff; --surface-2: #efedf6; --line: #e5e2ee;
-  --fg: #16141d; --muted: #6f6a82; --violet: #6a55f0; --lavender: #5d4fd0; --rose: #d14d86;
-  --weekend: #8a80ae; --backdrop: rgba(22, 20, 29, .32); --shadow: 0 24px 60px rgba(40, 30, 90, .16);
+  --fg: #16141d; --muted: #66617a; --violet: #5f4ae6; --violet-fill: #5f4ae6; --lavender: #5d4fd0; --rose: #c13f78;
+  --weekend: #5d5383; --backdrop: rgba(22, 20, 29, .32); --shadow: 0 24px 60px rgba(40, 30, 90, .16);
   --glow: rgba(106, 85, 240, .16);
   color-scheme: light;
 }
@@ -123,8 +124,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .cell.holiday .num { color: var(--holiday); }
 .cell.out { opacity: .3; }
 .cell.has { background: color-mix(in srgb, var(--c) 20%, var(--bg)); }
-.cell .code { position: absolute; top: 6px; right: 7px; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: color-mix(in srgb, var(--c) 80%, var(--fg)); }
-.cell .info { font-size: 11px; font-weight: 600; color: color-mix(in srgb, var(--c) 55%, var(--fg)); }
+.cell .code { position: absolute; top: 6px; right: 7px; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: color-mix(in srgb, var(--c) 50%, var(--fg)); }
+.cell .info { font-size: 11px; font-weight: 600; color: color-mix(in srgb, var(--c) 50%, var(--fg)); }
 .cell .dot { position: absolute; bottom: 8px; right: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--fg); opacity: .55; }
 .cell.today { box-shadow: inset 0 0 0 1.5px var(--violet); }
 .cell.today:not(.has) .num { color: var(--violet); }
@@ -149,10 +150,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   min-width: 26px; height: 26px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center;
   font-size: 10.5px; font-weight: 700;
   background: color-mix(in srgb, var(--c) 24%, transparent);
-  color: color-mix(in srgb, var(--c) 80%, var(--fg));
+  color: color-mix(in srgb, var(--c) 50%, var(--fg));
 }
 .chip.erase .sw { --c: var(--muted); }
-.chip.on { background: var(--violet); color: var(--on-violet); }
+.chip.on { background: var(--violet-fill); color: var(--on-violet); }
 .chip.on .sw { background: rgba(255, 255, 255, .2); color: var(--on-violet); }
 /* Строка в одну линию: прокрутка без обрезанных кнопок (ширину подгоняет fitChips) */
 .chips.one { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; gap: 6px; scroll-snap-type: x mandatory; scrollbar-width: none; }
@@ -289,21 +290,21 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .toggle input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .toggle i { position: absolute; inset: 0; border-radius: 99px; background: var(--surface-2); transition: background .2s; pointer-events: none; }
 .toggle i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--muted); transition: transform .2s, background .2s; box-shadow: 0 2px 6px rgba(0, 0, 0, .25); }
-.toggle input:checked + i { background: var(--violet); }
+.toggle input:checked + i { background: var(--violet-fill); }
 .toggle input:checked + i::after { transform: translateX(20px); background: #fff; }
 .toggle input:focus-visible + i { outline: 2px solid var(--violet); outline-offset: 2px; }
 
 /* Сегменты */
 .seg { display: inline-flex; background: var(--surface-2); border-radius: 99px; padding: 3px; gap: 2px; flex: none; }
 .seg button { padding: 6px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; color: var(--muted); transition: background .15s, color .15s; }
-.seg button.on { background: var(--violet); color: var(--on-violet); }
+.seg button.on { background: var(--violet-fill); color: var(--on-violet); }
 .seg.wide { display: flex; margin-top: 2px; }
 .seg.wide button { flex: 1; padding: 10px; font-size: 14px; }
 
 /* Кнопки */
 .btn { height: 50px; padding: 0 18px; border-radius: var(--r-md); font-weight: 700; background: var(--surface); flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: transform .1s, opacity .15s; }
 .btn:active { transform: scale(.98); }
-.btn.primary { background: var(--violet); color: var(--on-violet); box-shadow: 0 10px 24px -12px var(--violet); }
+.btn.primary { background: var(--violet-fill); color: var(--on-violet); box-shadow: 0 10px 24px -12px var(--violet); }
 .btn.soft { background: color-mix(in srgb, var(--violet) 16%, var(--surface)); color: var(--violet); }
 .btn.danger { background: color-mix(in srgb, var(--rose) 14%, var(--surface)); color: var(--rose); }
 .btn.ghost { background: transparent; color: var(--muted); height: 40px; font-weight: 600; }
@@ -324,7 +325,7 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .seq span {
   width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
   background: color-mix(in srgb, var(--c, var(--surface-2)) 22%, var(--surface));
-  color: color-mix(in srgb, var(--c, var(--muted)) 80%, var(--fg));
+  color: color-mix(in srgb, var(--c, var(--muted)) 50%, var(--fg));
 }
 .seq span.rest { background: var(--surface); color: var(--muted); }
 .seq .ph { color: var(--muted); font-size: 13.5px; }
@@ -427,7 +428,7 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .mcell small { color: var(--muted); font-size: 12.5px; }
 .mcell.has small { color: var(--good); }
 .mcell.now { box-shadow: inset 0 0 0 1.5px var(--violet); }
-.mcell.on { background: var(--violet); color: var(--on-violet); }
+.mcell.on { background: var(--violet-fill); color: var(--on-violet); }
 .mcell.on small { color: rgba(255, 255, 255, .78); }
 
 /* ---------- Финальная шлифовка ---------- */
@@ -623,3 +624,23 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 /* Волна заполнения: клетки проявляются прозрачностью (дёшево), кругом от пальца — только одиночное касание */
 .cell.pop:not(.tap)::before { animation: fadeIn .45s var(--ease) both; animation-delay: var(--d, 0ms); }
 @keyframes fadeIn { from { opacity: 0; } }
+
+/* ---------- Шлифовка, этап 5: доступность ---------- */
+/* Зона касания не меньше 44×44 (рекомендация Apple): невидимое поле вокруг маленьких кнопок */
+.icon-btn, .x, .chip, .pill, .seg button { position: relative; }
+.icon-btn::before, .x::before, .chip::before, .pill::before, .seg button::before { content: ""; position: absolute; }
+.icon-btn::before { inset: -3px; }
+.sheet-head .icon-btn::before { inset: -5px; }
+.x::before { inset: -6px; }
+.chip::before { inset: -3px 0; }
+.pill::before { inset: -6px 0; }
+.seg button::before { inset: -7px 0; }
+.addline { padding-block: 12px; }
+.pane .addline { padding: 11px 0; margin: -9px 0; }
+/* Кнопки в стопке не сжимаются; тихие кнопки — полной высоты */
+.stack > .btn { flex: none; }
+.btn.ghost { height: 44px; }
+.line input[type="date"], .line select { min-height: 44px; }
+.month button { min-height: 44px; justify-content: center; }
+.pane .addline { padding: 12px 0; margin: -10px 0; }
+.sheet:focus { outline: none; }

@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '29'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '30'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -23,6 +23,7 @@
   const MZP = 85000; // минимальная зарплата РК, 2026
   // Палитра типов смен: фиолетовый и сочетающиеся с ним оттенки
   const COLORS = ['#8b7bff', '#9db4ff', '#f29bc0', '#c9c0ff', '#d58cf0', '#6e8bff', '#b79cd9', '#8e8a9e'];
+  const COLOR_NAMES = { '#8b7bff': 'фиолетовый', '#9db4ff': 'голубой', '#f29bc0': 'розовый', '#c9c0ff': 'лавандовый', '#d58cf0': 'сиреневый', '#6e8bff': 'синий', '#b79cd9': 'лиловый', '#8e8a9e': 'серый' };
   const OLD_COLORS = { '#3fbf9f': '#8b7bff', '#5aa2f0': '#6e8bff', '#8f7cf0': '#b79cd9', '#e9a23b': '#9db4ff', '#e46a6a': '#f29bc0', '#d97ac0': '#d58cf0', '#7fb85a': '#c9c0ff', '#9aa5b4': '#8e8a9e' };
 
   const uid = () => Math.random().toString(36).slice(2, 9);
@@ -492,6 +493,7 @@
 
   function renderHeader() {
     $('#month-name').textContent = MONTHS[view.m];
+    $('#month-btn').setAttribute('aria-label', `${MONTHS[view.m]} ${view.y}. Выбрать месяц`);
     $('#month-year').textContent = view.y;
     const t = new Date();
     $('#today-btn').hidden = t.getFullYear() === view.y && t.getMonth() === view.m;
@@ -568,7 +570,7 @@
       if (k === tk) cls.push('today');
       if (hol) cls.push('holiday'); else if (i % 7 >= 5) cls.push('weekend');
       let inner = `<span class="num">${dt.getDate()}</span>`;
-      let label = `${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]}`;
+      let label = `${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]}, ${WD_FULL[(dt.getDay() + 6) % 7].toLowerCase()}`;
       if (t) {
         cls.push('has');
         const c = dayCalc(k, e);
@@ -576,24 +578,27 @@
         if (S.settings.cell === 'hours' && t.work) info = fmtH(c.hours) + 'ч';
         else if (S.settings.cell === 'money' && c.total > 0) info = fmtK(c.total);
         inner += `<span class="code">${esc(t.code)}</span><span class="info">${info}</span>`;
-        label += `, ${t.name}`;
-      }
-      if (e && e.note) inner += '<span class="dot"></span>';
+        label += `. ${t.name}${t.work ? `, ${fmtH(c.hours)} ч` : ''}${c.total ? `, ${fmtMoney(c.total)}` : ''}`;
+      } else if (dt.getMonth() === m) label += '. Выходной';
+      if (hol) label += `. Праздник: ${hol}`;
+      if (k === tk) label += '. Сегодня';
+      if (e && e.note) { inner += '<span class="dot" aria-hidden="true"></span>'; label += '. Есть заметка'; }
       let style = t ? `--c:${esc(t.color)};` : '';
       if (t && popKeys.has(k) && !reduced()) {
         const pk = popKeys.get(k), o = typeof pk === 'object' ? pk : { d: pk };
         cls.push('pop'); if (o.tap) cls.push('tap');
         style += `--d:${o.d || 0}ms;--ox:${o.x ?? 50}%;--oy:${o.y ?? 50}%;`;
       }
-      html += `<button class="${cls.join(' ')}" data-k="${k}"${style ? ` style="${style}"` : ''} aria-label="${esc(label)}">${inner}</button>`;
+      html += `<button class="${cls.join(' ')}" data-k="${k}"${style ? ` style="${style}"` : ''}${k === tk ? ' aria-current="date"' : ''} aria-label="${esc(label)}">${inner}</button>`;
     }
     grid.innerHTML = html;
+    grid.setAttribute('aria-label', `Календарь смен: ${MONTHS[m].toLowerCase()} ${y}`);
     popKeys.clear();
     grid.classList.toggle('painting', !!paint);
   }
 
   function swatch(t) {
-    return `<span class="sw" style="--c:${esc(t.color)}">${esc(t.code)}</span>`;
+    return `<span class="sw" style="--c:${esc(t.color)}" aria-hidden="true">${esc(t.code)}</span>`;
   }
 
   function renderChips() {
@@ -680,7 +685,7 @@
       const left = Object.keys(S.days).filter(k => k.startsWith(`${y}-${pad(m + 1)}-`) && (k > tk || (k === tk && !todayDone)) && (typeById(S.days[k].t) || {}).work).length;
       const pct = Math.min(100, Math.max(0, Math.round(done / r.gross * 100)));
       barTo = pct;
-      progress = `<div class="progress"><div class="bar"><i style="width:${shown.bar ?? 0}%"></i></div>
+      progress = `<div class="progress"><div class="bar" aria-hidden="true"><i style="width:${shown.bar ?? 0}%"></i></div>
         <div class="sub"><span>Уже заработано <b>${fmtMoney(done)}</b></span><span>${left ? `ещё ${left} ${plural(left, ['смена', 'смены', 'смен'])} · ${fmtMoney(r.gross - done)}` : 'месяц закрыт'}</span></div></div>`;
     }
     $('#income').innerHTML = `
@@ -765,7 +770,8 @@
             if (year === view.y && i === view.m) cls.push('on');
             if (year === now.getFullYear() && i === now.getMonth()) cls.push('now');
             if (c.shifts) cls.push('has');
-            return `<button class="${cls.join(' ')}" data-m="${i}"><b>${name}</b><small>${c.shifts ? fmtK(c.net) + ' ₸' : '—'}</small></button>`;
+            const al = `${MONTHS[i]} ${year}: ${c.shifts ? `${c.shifts} ${plural(c.shifts, ['смена', 'смены', 'смен'])}, ${fmtMoney(c.net)}` : 'смен нет'}`;
+            return `<button class="${cls.join(' ')}" data-m="${i}" aria-label="${esc(al)}"${year === view.y && i === view.m ? ' aria-current="true"' : ''}><b>${name}</b><small aria-hidden="true">${c.shifts ? fmtK(c.net) + ' ₸' : '—'}</small></button>`;
           }).join('');
           r.querySelector('#mp-total').innerHTML = `<span>За ${year} год · ${shifts} ${plural(shifts, ['смена', 'смены', 'смен'])}</span><b>${fmtMoney(sum)}</b>`;
         };
@@ -952,6 +958,7 @@
       setTimeout(() => {
         wrap.remove();
         if (!document.querySelector('.sheet-wrap')) document.documentElement.classList.remove('locked');
+        if (back && back.isConnected && back.focus) { try { back.focus({ preventScroll: true }); } catch (e) { /* без фокуса */ } }
       }, 260);
       opts.onClose && opts.onClose();
     };
@@ -984,6 +991,12 @@
       else { sheet.style.transform = ''; bd.style.opacity = ''; }
       sy = null; drag = false;
     });
+    // Доступность: окно подписано своим заголовком, фокус переходит в окно и возвращается назад
+    const h2 = sheet.querySelector('.sheet-head h2');
+    if (h2) { h2.id = h2.id || `sh-${uid()}`; sheet.setAttribute('aria-labelledby', h2.id); }
+    sheet.tabIndex = -1;
+    const back = document.activeElement;
+    setTimeout(() => { if (!closed) { try { sheet.focus({ preventScroll: true }); } catch (e) { /* без фокуса */ } } }, 60);
     const api = { el: sheet, close };
     opts.onMount && opts.onMount(api);
     return api;
@@ -1191,7 +1204,7 @@
         };
         const renderTypes = () => {
           const row = root.querySelector('#d-types');
-          row.innerHTML = S.types.map(t => `<button class="chip${sel === t.id ? ' on' : ''}" data-t="${esc(t.id)}">${swatch(t)}${esc(t.name)}</button>`).join('') +
+          row.innerHTML = S.types.map(t => `<button class="chip${sel === t.id ? ' on' : ''}" data-t="${esc(t.id)}" aria-pressed="${sel === t.id}">${swatch(t)}${esc(t.name)}</button>`).join('') +
             `<button class="chip erase${!sel ? ' on' : ''}" data-t=""><span class="sw">—</span>Выходной</button>`;
           requestAnimationFrame(() => {
             fitChips(row);
@@ -1203,7 +1216,7 @@
           const t = typeById(sel);
           const box = root.querySelector('#d-work');
           w = t && t.work ? workState(t, sel === e0?.t ? e0 : null) : null;
-          box.innerHTML = w ? workCardHtml(w, `Ставка в час${num(t.rate) > 0 ? ` (у типа ${fmtMoney(t.rate)})` : ''}`) : '';
+          box.innerHTML = w ? workCardHtml(w, `Ставка в час${num(t.rate) > 0 ? ` (у этого вида ${fmtMoney(t.rate)})` : ''}`) : '';
           if (w) bindWorkCard(box, w, update);
           play(box, 'rise', 320);
           root.querySelector('#d-add').hidden = !t;
@@ -1276,11 +1289,11 @@
           if (b.id === 'd-clear') { pushUndo(); delete S.days[k]; save(); render(); api.close(); return; }
           if (b.id === 'd-apply') {
             const t = typeById(sel);
-            if (!await ask(`Записать время, перерывы и ставку в тип «${t.name}»? Так будет у всех смен этого типа, кроме дней, которые вы меняли отдельно.`, 'Записать', false)) return;
+            if (!await ask(`Записать время, перерывы и ставку в вид смены «${t.name}»? Так станет у всех таких смен, кроме дней, которые вы меняли отдельно.`, 'Записать', false)) return;
             applyToType(t, w, false);
             w.rateDefault = typeRate(t); if (num(w.rate) === w.rateDefault) w.rate = '';
             save(); render(); renderWork(); update();
-            toast(`Тип «${t.name}» обновлён`);
+            toast(`Вид смены «${t.name}» обновлён`);
           }
         });
         root.querySelector('#d-save').onclick = async ev => {
@@ -1436,7 +1449,7 @@
           const prefix = `${view.y}-${pad(view.m + 1)}-`;
           const keys = Object.keys(S.days).filter(k => k.startsWith(prefix));
           if (!keys.length) { toast('В этом месяце нечего очищать'); return; }
-          if (!await ask(`Стереть все отметки за ${MONTHS[view.m].toLowerCase()}? (${keys.length})`, 'Стереть')) return;
+          if (!await ask(`Стереть все отметки за ${MONTHS[view.m].toLowerCase()}? Это ${keys.length} ${plural(keys.length, ['день', 'дня', 'дней'])}, вернуть можно кнопкой «Отменить».`, 'Стереть')) return;
           pushUndo(); keys.forEach(k => delete S.days[k]); save(); render(); api.close();
           toast('Месяц очищен', { label: 'Отменить', fn: undo });
         };
@@ -1453,7 +1466,7 @@
       `<label class="line"${id ? ` id="${id}"` : ''}><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="inp"><input data-s="${key}" inputmode="decimal" style="width:${ch}ch" value="${esc(nf2.format(num(st[key])))}"><i>${unit}</i></span></label>`;
     const toggleLine = (key, label, sub = '') =>
       `<label class="line"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="toggle"><input type="checkbox" switch data-s="${key}"${st[key] ? ' checked' : ''}><i></i></span></label>`;
-    const seg = (key, opts) => `<span class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${st[key] === v ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+    const seg = (key, opts) => `<span class="seg" data-seg="${key}" role="group">${opts.map(([v, l]) => `<button data-v="${v}" class="${st[key] === v ? 'on' : ''}" aria-pressed="${st[key] === v}">${l}</button>`).join('')}</span>`;
 
     openSheet(`${head('Настройки')}
       <h3>Оплата</h3>
@@ -1520,7 +1533,7 @@
         root.querySelectorAll('[data-seg]').forEach(s => s.addEventListener('click', ev => {
           const b = ev.target.closest('button'); if (!b) return;
           st[s.dataset.seg] = b.dataset.v;
-          s.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+          s.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
           if (s.dataset.seg === 'theme') applyTheme();
           changed();
         }));
@@ -1547,7 +1560,7 @@
               <span class="chip-sw">${swatch(t)}</span>
               <span><b>${esc(t.name)}</b><small>${t.work ? `${timeOf(t) ? timeOf(t) + ' · ' : ''}${fmtH(num(t.hours))} ч${num(t.brk) ? `, ${fmtH(num(t.brk))} ч без оплаты` : ''}${num(t.night) ? `, ночных ${fmtH(num(t.night))}` : ''}${num(t.rate) ? ` · ${fmtMoney(t.rate)}/ч` : ''}` : 'без оплаты'}</small></span>
               <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-            </button>`).join('') + '<button class="addline" data-type="">+ Новый тип смены</button>';
+            </button>`).join('') + '<button class="addline" data-type="">+ Новый вид смены</button>';
         };
         root.querySelector('#s-types').addEventListener('click', ev => {
           const b = ev.target.closest('[data-type]'); if (!b) return;
@@ -1578,7 +1591,7 @@
           else toast('Установлена последняя версия');
         };
         root.querySelector('#s-reset').onclick = async () => {
-          if (!await ask('Удалить все смены и настройки на этом устройстве? Это нельзя отменить.', 'Удалить всё')) return;
+          if (!await ask('Удалить все смены и настройки на этом телефоне? Это нельзя отменить.', 'Удалить всё')) return;
           S = defaults(); undoStack.length = 0; $('#undo-btn').hidden = true; paint = null; applyTheme();
           save(); render(); api.close(); toast('Данные удалены');
         };
@@ -1658,7 +1671,7 @@
     const w = workState(t, null);
     w.rate = num(t.rate) > 0 ? fmtNum(t.rate) : '';
     w.rateDefault = num(S.settings.rate);
-    openSheet(`${head(isNew ? 'Новый тип смены' : esc(t.name))}
+    openSheet(`${head(isNew ? 'Новый вид смены' : esc(t.name))}
       <div class="fields2">
         <label class="field">Название<input id="t-name" value="${esc(t.name)}" placeholder="Смена"></label>
         <label class="field">Код в клетке<input id="t-code" value="${esc(t.code)}" maxlength="3" placeholder="С"></label>
@@ -1668,7 +1681,7 @@
       </div>
       <div id="t-workfields">${workCardHtml(w, 'Своя ставка в час (пусто — как в настройках)')}</div>
       <h3>Цвет</h3>
-      <div class="colors" id="t-colors">${COLORS.map(c => `<button style="--c:${c}" data-c="${c}" class="${t.color === c ? 'on' : ''}" aria-label="Цвет ${c}"></button>`).join('')}</div>
+      <div class="colors" id="t-colors">${COLORS.map(c => `<button style="--c:${c}" data-c="${c}" class="${t.color === c ? 'on' : ''}" aria-label="Цвет: ${COLOR_NAMES[c] || c}" aria-pressed="${t.color === c}"></button>`).join('')}</div>
       <div class="row-btns">${isNew ? '' : '<button class="btn danger" id="t-del">Удалить</button>'}<button class="btn primary" id="t-save">Сохранить</button></div>`, {
       onMount(api) {
         const r = api.el;
@@ -1699,9 +1712,9 @@
         };
         const del = r.querySelector('#t-del');
         if (del) del.onclick = async () => {
-          if (S.types.length < 2) { toast('Нужен хотя бы один тип смены'); return; }
+          if (S.types.length < 2) { toast('Нужен хотя бы один вид смены'); return; }
           const used = Object.keys(S.days).filter(k => S.days[k].t === t.id);
-          const ok = await ask(used.length ? `Удалить «${t.name}»? Отметки этого типа тоже удалятся (${used.length}).` : `Удалить «${t.name}»?`);
+          const ok = await ask(used.length ? `Удалить «${t.name}»? Удалятся и ${used.length} ${plural(used.length, ['отметка', 'отметки', 'отметок'])} этого вида.` : `Удалить «${t.name}»?`);
           if (!ok) return;
           pushUndo();
           used.forEach(k => delete S.days[k]);
