@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '26'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '27'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -45,7 +45,8 @@
   const mins = v => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
   const hm = m => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`;
   const fmtNum = n => String(Math.round(n * 100) / 100).replace('.', ',');
-  const fmtDur = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return H && M ? `${H} ч ${M} мин` : H ? `${H} ч` : `${M} мин`; };
+  const fmtDur = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return H && M ? `${H}\u00a0ч ${M}\u00a0мин` : H ? `${H}\u00a0ч` : `${M}\u00a0мин`; };
+  const range = (a, b) => `${a}\u2060–\u2060${b}`;
   const USER_BREAKS = [['10:30', '10:40'], ['13:00', '13:40'], ['16:50', '17:00']];
 
   // Смена по времени: длительность, перерывы без оплаты и оплачиваемые ночные часы (22:00–06:00)
@@ -85,7 +86,7 @@
   }
   const typeRate = t => num(t.rate) > 0 ? num(t.rate) : num(S.settings.rate);
   const rateOf = (t, e) => e && e.r != null ? num(e.r) : typeRate(t);
-  const timeOf = t => t.start && t.end ? `${t.start}–${t.end}` : '';
+  const timeOf = t => t.start && t.end ? range(t.start, t.end) : '';
   const holidayName = k => {
     const o = S.hol && S.hol[k];
     if (o === false) return null;
@@ -429,7 +430,7 @@
     if (!cell || reduced()) return;
     const r = cell.getBoundingClientRect();
     const g = document.createElement('div');
-    g.className = 'ghost';
+    g.className = 'cell-ghost';
     g.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;background:${getComputedStyle(cell).backgroundColor}`;
     document.body.appendChild(g);
     g.addEventListener('animationend', () => g.remove());
@@ -461,7 +462,7 @@
       const k = keyOfDate(d), e = S.days[k], t = e && typeById(e.t);
       if (!t || !t.work) continue;
       const sh = shiftOf(t, e);
-      const time = sh.mode === 'time' ? `${sh.start}–${sh.end}` : `${fmtH(Math.max(0, sh.length - sh.brk))} ч`;
+      const time = sh.mode === 'time' ? range(sh.start, sh.end) : `${fmtH(Math.max(0, sh.length - sh.brk))} ч`;
       let title, live = false;
       if (i === 0 && sh.mode === 'time') {
         const a = mins(sh.start), b = mins(sh.end);
@@ -478,7 +479,7 @@
         const a = mins(sh.start), len = ((mins(sh.end) - a + 1440) % 1440) || 1440;
         const passed = (nowMin - a + 1440) % 1440, left = Math.max(0, len - passed);
         pct = Math.min(100, Math.round(passed / len * 100));
-        sub = `осталось ${fmtDur(left / 60)} · ${sh.start}–${sh.end}`;
+        sub = `осталось ${fmtDur(left / 60)} · ${range(sh.start, sh.end)}`;
       }
       if (i > 2) sub += ` · через ${i} ${plural(i, ['день', 'дня', 'дней'])}`;
       // идёт та же смена — только двигаем кольцо и текст, без перерисовки
@@ -1025,7 +1026,7 @@
       <div class="pane-head"><span class="pane-ico">${ICON.clock}</span><b>Время и ставка</b>
         <span class="seg" id="wc-mode"><button data-v="time">Время</button><button data-v="dur">Часы</button></span></div>
       <div class="stack" id="wc-body"></div>
-      <label class="field">${rateLabel}<span class="inp-unit"><input id="wc-r" inputmode="decimal" placeholder="${esc(fmtNum(w.rateDefault))}" value="${esc(w.rate)}"><i>₸</i></span></label>
+      <label class="field">${rateLabel}<span class="inp-unit"><input id="wc-r" inputmode="decimal" placeholder="${esc(nf2.format(w.rateDefault))}" value="${esc(w.rate)}"><i>₸</i></span></label>
       <div class="pane-foot" id="wc-foot"></div>
     </section>`;
   }
