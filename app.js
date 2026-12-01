@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '25'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '26'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -31,6 +31,7 @@
   const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
   const keyOfDate = dt => keyOf(dt.getFullYear(), dt.getMonth(), dt.getDate());
   const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const now0 = () => new Date();
   const todayKey = () => keyOfDate(new Date());
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.').replace(/\s/g, '')); return Number.isFinite(n) ? n : 0; };
@@ -212,15 +213,19 @@
   const typeById = id => S.types.find(t => t.id === id);
   const workTypes = () => S.types.filter(t => t.work);
 
+  // «Отменить» возвращает отметки, виды смен и отметки праздников
   function pushUndo() {
-    undoStack.push(JSON.stringify(S.days));
+    undoStack.push(JSON.stringify({ days: S.days, types: S.types, hol: S.hol }));
     if (undoStack.length > 60) undoStack.shift();
     $('#undo-btn').hidden = false;
   }
   function undo() {
     if (!undoStack.length) return;
     Sound.undo();
-    S.days = JSON.parse(undoStack.pop());
+    const snap = JSON.parse(undoStack.pop());
+    if (snap && snap.days) { S.days = snap.days; S.types = snap.types || S.types; S.hol = snap.hol || {}; }
+    else S.days = snap; // снимок старого формата
+    if (paint && paint !== 'erase' && !typeById(paint)) paint = null;
     save(); render();
     $('#undo-btn').hidden = !undoStack.length;
   }
@@ -613,9 +618,18 @@
 
     let progress = '', barTo = null;
     if (isCur && r.gross > 0) {
+      // сегодняшняя смена считается заработанной, только когда она закончилась
       const tk = todayKey();
-      const done = monthCalc(y, m, tk).gross;
-      const left = Object.keys(S.days).filter(k => k.startsWith(`${y}-${pad(m + 1)}-`) && k > tk && (typeById(S.days[k].t) || {}).work).length;
+      const te = S.days[tk], tt = te && typeById(te.t);
+      let todayDone = true;
+      if (tt && tt.work) {
+        const sh = shiftOf(tt, te), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+        if (sh.mode === 'time') { const a = mins(sh.start), b = mins(sh.end); todayDone = b > a ? nowMin >= b : false; }
+        else todayDone = false;
+      }
+      const upto = todayDone ? tk : keyOfDate(new Date(now0().getFullYear(), now0().getMonth(), now0().getDate() - 1));
+      const done = upto.startsWith(`${y}-${pad(m + 1)}-`) ? monthCalc(y, m, upto).gross : 0;
+      const left = Object.keys(S.days).filter(k => k.startsWith(`${y}-${pad(m + 1)}-`) && (k > tk || (k === tk && !todayDone)) && (typeById(S.days[k].t) || {}).work).length;
       const pct = Math.min(100, Math.max(0, Math.round(done / r.gross * 100)));
       barTo = pct;
       progress = `<div class="progress"><div class="bar"><i style="width:${shown.bar ?? 0}%"></i></div>
@@ -1678,16 +1692,19 @@
   function pasteImport(parent) {
     openSheet(`${head('Вставить копию')}<label class="field">Текст резервной копии<textarea class="mono" rows="8" id="p-txt" placeholder='{"v":1,...}'></textarea></label>
       <button class="btn primary" id="p-go">Загрузить</button>`, {
-      onMount(api) { api.el.querySelector('#p-go').onclick = () => { if (importText(api.el.querySelector('#p-txt').value, parent)) api.close(); }; },
+      onMount(api) { api.el.querySelector('#p-go').onclick = async () => { if (await importText(api.el.querySelector('#p-txt').value, parent)) api.close(); }; },
     });
   }
-  function importText(txt, parent) {
+  async function importText(txt, parent) {
     let data;
     try { data = normalize(JSON.parse(txt)); } catch (e) { toast('Не получилось прочитать копию. Проверьте, что текст скопирован целиком'); return false; }
-    pushUndo();
-    S = data; paint = null; save(); render();
+    const n = Object.keys(data.days).length;
+    if (!await ask(`Заменить данные на этом телефоне копией? В копии ${n} ${plural(n, ['отметка', 'отметки', 'отметок'])}.`, 'Заменить', false)) return false;
+    const before = JSON.stringify(S);
+    S = data; paint = null; undoStack.length = 0; $('#undo-btn').hidden = true;
+    save(); render();
     parent && parent.close();
-    toast(`Загружено: ${Object.keys(S.days).length} ${plural(Object.keys(S.days).length, ['отметка', 'отметки', 'отметок'])}`);
+    toast(`Загружено: ${n} ${plural(n, ['отметка', 'отметки', 'отметок'])}`, { label: 'Вернуть как было', fn: () => { S = normalize(JSON.parse(before)); save(); render(); toast('Данные возвращены'); } });
     return true;
   }
 
@@ -1743,7 +1760,7 @@
   setInterval(renderNext, 60000);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
-    checkUpdate();
+    setTimeout(checkUpdate, 2600); // после заставки, чтобы сообщение было видно
     // На iPhone приложение часто не перезапускается, а возвращается из фона
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') { renderSummary(); renderGrid(); renderNext(); checkUpdate(); }
