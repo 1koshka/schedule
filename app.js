@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '33'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '34'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -96,7 +96,7 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 10,
+      v: 11,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, advancePct: 40, payFrom: 5, payTo: 10, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
@@ -104,7 +104,7 @@
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }, { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }],
       },
       types: [
-        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#8b7bff', work: true },
+        { id: 's', code: 'С', name: 'Смена', start: '08:00', end: '20:00', leave: '19:55', prep: 10, breaks: USER_BREAKS, hours: 12, brk: 1, night: 0, color: '#8b7bff', work: true },
         { id: 'o', code: 'ОТ', name: 'Отпуск', hours: 0, night: 0, color: '#9db4ff', work: false },
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#f29bc0', work: false },
       ],
@@ -197,8 +197,11 @@
       if (!Object.keys(wd).length) wd = { '2026-12-09': true, '2026-12-17': true, '2026-12-25': true, '2026-12-29': true };
       delete settings.advanceOn;
     }
+    if (!d.v || d.v < 11) { // ухожу с поста в 19:55, 10 минут на сборы до газели
+      types = types.map(t => t.id === 's' && t.end === '20:00' && !t.leave ? { ...t, leave: '19:55', prep: 10 } : t);
+    }
     return {
-      v: 10,
+      v: 11,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       wd,
@@ -561,34 +564,47 @@
       if (!t || !t.work) continue;
       const sh = shiftOf(t, e);
       const time = sh.mode === 'time' ? range(sh.start, sh.end) : `${fmtH(Math.max(0, sh.length - sh.brk))} ч`;
-      let title, live = false;
+      let title, live = false, prepNow = false;
+      // личное окончание: ухожу с поста раньше конца смены (оплата всё равно до конца) и собираюсь к газели
+      let a = 0, lv = 0, goneAt = 0;
       if (i === 0 && sh.mode === 'time') {
-        const a = mins(sh.start), b = mins(sh.end);
-        const over = b <= a;
-        if (!over && nowMin >= b) continue;            // сегодняшняя уже закончилась
-        live = nowMin >= a && (over || nowMin < b);
-        title = live ? `Идёт смена · до ${sh.end}` : 'Сегодня смена';
+        a = mins(sh.start);
+        const b = mins(sh.end), over = b <= a;
+        lv = t.leave ? mins(t.leave) : null;
+        if (lv == null || over || lv <= a || lv > b) lv = b;
+        goneAt = over ? b : Math.max(b, lv + Math.max(0, num(t.prep)));
+        if (!over && nowMin >= goneAt) continue;       // смена закончилась и я уже уехал
+        if (!over && nowMin >= lv) { prepNow = true; title = 'Пора переодеваться'; }
+        else {
+          live = nowMin >= a && (over || nowMin < lv);
+          title = live ? `Идёт смена · до ${hm(over ? b : lv)}` : 'Сегодня смена';
+        }
       } else if (i === 0) title = 'Сегодня смена';
       else if (i === 1) title = 'Завтра смена';
       else if (i === 2) title = 'Послезавтра смена';
       else title = `Смена ${WD_SHORT[(d.getDay() + 6) % 7]}, ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
-      let sub = live ? `с ${sh.start}` : time, pct = 0;
+      let sub = time, pct = 0;
       if (live) {
-        const a = mins(sh.start), len = ((mins(sh.end) - a + 1440) % 1440) || 1440;
+        const end = lv !== mins(sh.end) ? lv : mins(sh.end);
+        const len = ((end - a + 1440) % 1440) || 1440;
         const passed = (nowMin - a + 1440) % 1440, left = Math.max(0, len - passed);
         pct = Math.min(100, Math.round(passed / len * 100));
-        sub = `осталось ${fmtDur(left / 60)} · ${range(sh.start, sh.end)}`;
+        sub = `осталось ${fmtDur(left / 60)} · смена ${range(sh.start, sh.end)}`;
+      } else if (prepNow) {
+        pct = 100;
+        sub = `до газели ${fmtDur((goneAt - nowMin) / 60)} · в ${hm(goneAt)}`;
       }
+      const ringOn = live || prepNow;
       if (i > 2) sub += ` · через ${i} ${plural(i, ['день', 'дня', 'дней'])}`;
       // идёт та же смена — только двигаем кольцо и текст, без перерисовки
-      if (live && el.dataset.k === k && el.querySelector('.ring')) {
+      if (ringOn && el.dataset.k === k && el.querySelector('.ring')) {
         el.querySelector('.ring .val').style.strokeDasharray = `${pct} 100`;
         el.querySelector('.next-txt b').textContent = title;
         el.querySelector('.next-txt small').textContent = sub;
         el.hidden = false;
         return;
       }
-      const mark = live
+      const mark = ringOn
         ? `<span class="ring" style="--c:${esc(t.color)}"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="15"/><circle class="val" cx="18" cy="18" r="15" pathLength="100" style="stroke-dasharray:${pct} 100"/></svg><i></i></span>`
         : `<span class="pulse" style="--c:${esc(t.color)}"></span>`;
       el.innerHTML = `${mark}
@@ -1764,7 +1780,12 @@
       <div class="group">
         <label class="line"><span>Рабочая смена<small>выключите для отпуска, больничного</small></span><span class="toggle"><input type="checkbox" switch id="t-work"${t.work ? ' checked' : ''}><i></i></span></label>
       </div>
-      <div id="t-workfields">${workCardHtml(w, 'Своя ставка в час (пусто — как в настройках)')}</div>
+      <div id="t-workfields" class="stack gap14">${workCardHtml(w, 'Своя ставка в час (пусто — как в настройках)')}
+        <div class="group">
+          <label class="line"><span>Ухожу с поста<small>для себя; оплата — по времени смены</small></span><input type="time" id="t-leave" value="${esc(t.leave || '')}"></label>
+          <label class="line"><span>На сборы до газели<small>после ухода с поста</small></span><span class="inp"><input id="t-prep" inputmode="numeric" style="width:3ch" value="${esc(String(t.prep ?? ''))}" placeholder="0"><i>мин</i></span></label>
+        </div>
+      </div>
       <h3>Цвет</h3>
       <div class="colors" id="t-colors">${COLORS.map(c => `<button style="--c:${c}" data-c="${c}" class="${t.color === c ? 'on' : ''}" aria-label="Цвет: ${COLOR_NAMES[c] || c}" aria-pressed="${t.color === c}"></button>`).join('')}</div>
       <div class="row-btns">${isNew ? '' : '<button class="btn danger" id="t-del">Удалить</button>'}<button class="btn primary" id="t-save">Сохранить</button></div>`, {
@@ -1792,6 +1813,9 @@
           t.code = (r.querySelector('#t-code').value.trim() || t.name.slice(0, 1)).toUpperCase().slice(0, 3);
           t.work = work.checked;
           if (t.work) applyToType(t, w, true);
+          const lv = r.querySelector('#t-leave').value, pr = num(r.querySelector('#t-prep').value);
+          if (lv) t.leave = lv; else delete t.leave;
+          if (pr > 0) t.prep = pr; else delete t.prep;
           if (isNew) S.types.push(t); else S.types[S.types.findIndex(x => x.id === t.id)] = t;
           api.close(); done();
         };

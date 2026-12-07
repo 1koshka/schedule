@@ -4,7 +4,7 @@
 // Новая версия ставится целиком: браузер замечает изменённый sw.js, новый воркер
 // скачивает все файлы мимо HTTP-кэша в отдельный кэш и только потом заменяет старый.
 // Поэтому файлы разных версий никогда не смешиваются.
-const VERSION = 'smena-v33';
+const VERSION = 'smena-v34';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

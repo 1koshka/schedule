@@ -675,3 +675,7 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .cell.today.pay:not(.tap)::after { box-shadow: none; opacity: 1; animation: none; background: color-mix(in srgb, var(--lavender) 78%, var(--bg)); inset: auto -3px -4px -3px; height: 3px; border-radius: 0; }
 .cell.today.pay.pay-start:not(.tap)::after { left: 7px; border-radius: 3px 0 0 3px; }
 .cell.today.pay.pay-end:not(.tap)::after { right: 7px; border-radius: 0 3px 3px 0; }
+.line input[type="time"] {
+  flex: 0 0 auto; font: inherit; font-size: 16px; font-weight: 600; color: var(--fg);
+  background: var(--surface-2); border: 0; border-radius: var(--r-sm); padding: 8px 12px; min-height: 44px;
+}
