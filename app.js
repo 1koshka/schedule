@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '32'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '33'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -99,7 +99,7 @@
       v: 10,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
-        ratesNet: true, advancePct: 40, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
+        ratesNet: true, advancePct: 40, payFrom: 5, payTo: 10, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system', sound: true, haptics: true,
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }, { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }],
       },
@@ -302,6 +302,17 @@
   /* Авансы. За каждую смену — advancePct% от оплаты по ставке (часы × ставка, без надбавок и прочего).
      Он становится доступен на следующий день в 22:00–22:05. В день вывода (после 22:05) забирается
      всё, что накопилось с прошлого вывода, — по сменам того же месяца. Остальное приходит с зарплатой. */
+  // Зарплата за месяц приходит в следующем месяце, с payFrom по payTo число
+  function payRange() {
+    const a = Math.min(31, Math.max(1, Math.round(num(S.settings.payFrom) || 5)));
+    const b = Math.min(31, Math.max(a, Math.round(num(S.settings.payTo) || a)));
+    return [a, b];
+  }
+  const isPayDay = dt => { const [a, b] = payRange(), d = dt.getDate(); return d >= a && d <= b; };
+  const payText = (y, m) => { // когда придёт зарплата за месяц m: «5–10 января»
+    const [a, b] = payRange(), d = new Date(y, m + 1, 1);
+    return `${a === b ? a : `${a}–${b}`} ${MONTHS_GEN[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
+  };
   const nextDayKey = k => { const d = parseKey(k); d.setDate(d.getDate() + 1); return keyOfDate(d); };
   const advOf = (k, e) => { const c = dayCalc(k, e); return c && c.t.work ? c.base * num(S.settings.advancePct) / 100 : 0; };
   function advancePlan(extraWd) {
@@ -607,6 +618,8 @@
       if (dt.getMonth() !== m) cls.push('out');
       if (k === tk) cls.push('today');
       if (hol) cls.push('holiday'); else if (i % 7 >= 5) cls.push('weekend');
+      const pay = isPayDay(dt);
+      if (pay) { cls.push('pay'); const [pa, pb] = payRange(); if (dt.getDate() === pa || i % 7 === 0) cls.push('pay-start'); if (dt.getDate() === pb || i % 7 === 6) cls.push('pay-end'); }
       let inner = `<span class="num">${dt.getDate()}</span>`;
       let label = `${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]}, ${WD_FULL[(dt.getDay() + 6) % 7].toLowerCase()}`;
       if (t) {
@@ -619,6 +632,7 @@
         label += `. ${t.name}${t.work ? `, ${fmtH(c.hours)} ч` : ''}${c.total ? `, ${fmtMoney(c.total)}` : ''}`;
       } else if (dt.getMonth() === m) label += '. Выходной';
       if (hol) label += `. Праздник: ${hol}`;
+      if (pay) label += `. Период зарплаты за ${MONTHS[(dt.getMonth() + 11) % 12].toLowerCase()}`;
       if (k === tk) label += '. Сегодня';
       if (e && e.note) { inner += '<span class="dot" aria-hidden="true"></span>'; label += '. Есть заметка'; }
       if (S.wd && S.wd[k] && num(S.settings.advancePct) > 0) { inner += '<span class="wd" aria-hidden="true">₸</span>'; cls.push('has-wd'); label += '. Вывод аванса'; }
@@ -763,7 +777,7 @@
     }
     if (r.extra) rows.push(`<div class="row"><span>Разовые доплаты и вычеты</span><b>${fmtMoney(r.extra)}</b></div>`);
     if (rows.length) {
-      rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}</span><b>${fmtMoney(r.gross)}</b></div>`);
+      rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}${r.netMode && !(r.advance > 0) ? `<small>зарплата придёт ${payText(y, m)}</small>` : ''}</span><b>${fmtMoney(r.gross)}</b></div>`);
       if (r.tax > 0) {
         if (r.opv) rows.push(`<div class="row minus"><span>ОПВ ${fmtH(num(st.opvPct))}%<small>пенсионные взносы</small></span><b>−${fmtMoney(r.opv)}</b></div>`);
         if (r.vosms) rows.push(`<div class="row minus"><span>ВОСМС ${fmtH(num(st.vosmsPct))}%<small>медстрахование</small></span><b>−${fmtMoney(r.vosms)}</b></div>`);
@@ -775,7 +789,7 @@
           const a = parseKey(x.shifts[0]).getDate(), z = parseKey(x.shifts[x.shifts.length - 1]).getDate();
           rows.push(`<div class="row adv"><span>Аванс ${parseKey(x.date).getDate()} ${MONTHS_GEN[parseKey(x.date).getMonth()]}<small>${x.shifts.length} ${plural(x.shifts.length, ['смена', 'смены', 'смен'])} · ${a === z ? `${a}` : `${a}–${z}`} ${MONTHS_GEN[m]}</small></span><b>−${fmtMoney(x.amount)}</b></div>`);
         }
-        rows.push(`<div class="row total"><span>Остаток к зарплате</span><b>${fmtMoney(r.payout)}</b></div>`);
+        rows.push(`<div class="row total"><span>Остаток к зарплате<small>придёт ${payText(y, m)}</small></span><b>${fmtMoney(r.payout)}</b></div>`);
       }
     }
     const used = S.types.filter(tp => r.byType[tp.id]).map(tp =>
@@ -1218,7 +1232,8 @@
     const holOverride = () => holOn === holDefault ? undefined : holOn;
     const hname = holidayName(k);
 
-    openSheet(`${head(`${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`, `${WD_FULL[(dt.getDay() + 6) % 7]}${hname ? ' · ' + esc(hname) : ''}`)}
+    const payLbl = isPayDay(dt) ? ` · период зарплаты за ${MONTHS[(dt.getMonth() + 11) % 12].toLowerCase()}` : '';
+    openSheet(`${head(`${dt.getDate()} ${MONTHS_GEN[dt.getMonth()]} ${dt.getFullYear()}`, `${WD_FULL[(dt.getDay() + 6) % 7]}${hname ? ' · ' + esc(hname) : ''}${payLbl}`)}
       <div class="chips one" id="d-types"></div>
       <p class="dayoff" id="d-off" hidden>Выходной — смены нет. Выберите вид смены выше, чтобы отметить день.</p>
       <div class="stack gap14" id="d-work"></div>
@@ -1544,6 +1559,7 @@
         ${toggleLine('holidayOn', 'Праздники оплачиваются выше', 'праздничные дни РК')}
         ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5', 3, 's-holmult')}
         ${toggleLine('ratesNet', 'Ставка — сумма на руки', 'налоги уже вычтены, приложение их не считает')}
+        <label class="line"><span>Зарплата приходит<small>за прошлый месяц; отмечено в календаре</small></span><span class="inp"><i>с</i><input data-s="payFrom" inputmode="numeric" style="width:2.6ch" value="${esc(String(st.payFrom ?? 5))}" aria-label="С какого числа"><i>по</i><input data-s="payTo" inputmode="numeric" style="width:2.6ch" value="${esc(String(st.payTo ?? 10))}" aria-label="По какое число"></span></label>
         ${inputLine('advancePct', 'Аванс за смену', '%', 'от оплаты по ставке; доступен на следующий день в 22:00. Дни вывода отмечайте в календаре', 3, 's-advpct')}
       </div>
       <div class="stack" id="s-tax"${st.ratesNet ? ' hidden' : ''}>
