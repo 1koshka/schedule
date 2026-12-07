@@ -644,3 +644,10 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .month button { min-height: 44px; justify-content: center; }
 .pane .addline { padding: 12px 0; margin: -10px 0; }
 .sheet:focus { outline: none; }
+
+/* Аванс и остаток к зарплате в карточке дохода */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.split > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--fg) 6%, transparent); min-width: 0; }
+.split small { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.split b { font-size: 17px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.row.adv b { color: var(--muted); font-weight: 600; }

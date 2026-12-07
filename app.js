@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '30'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '31'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -99,7 +99,7 @@
       v: 9,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
-        ratesNet: true, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
+        ratesNet: true, advanceOn: true, advancePct: 40, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system', sound: true, haptics: true,
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }, { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }],
       },
@@ -314,9 +314,12 @@
     // Удержания с работника в РК: ОПВ (база до 50 МЗП), ВОСМС (база до 20 МЗП), ИПН после вычетов
     const st = S.settings;
     r.netMode = !!st.ratesNet;
+    // Аванс берётся от оплаты по ставке (часы × ставка) за смены месяца — без надбавок и прочего
+    r.advance = st.advanceOn ? r.base * num(st.advancePct) / 100 : 0;
     if (r.netMode) { // ставка уже «на руки» — ничего не вычитаем
       r.opv = r.vosms = r.ipn = r.ipnBase = r.tax = 0;
       r.net = r.gross;
+      r.payout = r.net - r.advance;
       return r;
     }
     r.opv = Math.min(r.gross, 50 * MZP) * num(st.opvPct) / 100;
@@ -325,6 +328,7 @@
     r.ipn = r.ipnBase * num(st.ipnPct) / 100;
     r.tax = r.opv + r.vosms + r.ipn;
     r.net = r.gross - r.tax;
+    r.payout = r.net - r.advance;
     return r;
   }
 
@@ -694,7 +698,10 @@
       <div class="sub">
         ${st.showNet && r.tax > 0 ? `<span>на руки <b>${fmtMoney(r.net)}</b></span>` : ''}
         ${hasPrev ? diffHtml(r.gross, p.gross, fmtMoney, pm) : ''}
-      </div>${progress}`;
+      </div>${r.advance > 0 ? `<div class="split">
+        <div><small>Аванс · ${fmtH(num(st.advancePct))}%</small><b>${fmtMoney(r.advance)}</b></div>
+        <div><small>К зарплате</small><b>${fmtMoney(r.payout)}</b></div>
+      </div>` : ''}${progress}`;
 
     const avg = r.shifts ? r.gross / r.shifts : 0;
     $('#tiles').innerHTML = `
@@ -727,6 +734,10 @@
         if (r.vosms) rows.push(`<div class="row minus"><span>ВОСМС ${fmtH(num(st.vosmsPct))}%<small>медстрахование</small></span><b>−${fmtMoney(r.vosms)}</b></div>`);
         if (num(st.ipnPct)) rows.push(`<div class="row minus"><span>ИПН ${fmtH(num(st.ipnPct))}%<small>${r.ipn ? `с ${fmtMoney(r.ipnBase)} после вычета` : `доход меньше вычета ${fmtMoney(num(st.deduction))}`}</small></span><b>${r.ipn ? '−' : ''}${fmtMoney(r.ipn)}</b></div>`);
         rows.push(`<div class="row total"><span>На руки</span><b>${fmtMoney(r.net)}</b></div>`);
+      }
+      if (r.advance > 0) {
+        rows.push(`<div class="row adv"><span>Из них аванс<small>${fmtH(num(st.advancePct))}% от оплаты по ставке · ${fmtMoney(r.base)}</small></span><b>${fmtMoney(r.advance)}</b></div>`);
+        rows.push(`<div class="row total"><span>Остаток к зарплате</span><b>${fmtMoney(r.payout)}</b></div>`);
       }
     }
     const used = S.types.filter(tp => r.byType[tp.id]).map(tp =>
@@ -1149,7 +1160,8 @@
   }
   const setWorkFoot = (root, c) => {
     const f = root.querySelector('#wc-foot');
-    if (f) f.innerHTML = `<span>${fmtH(c.hours)} ч × ${fmtMoney(c.rate)}${c.night ? `<small>из них ночных ${fmtH(c.night)} ч</small>` : ''}</span><b>${fmtMoney(c.base)}</b>`;
+    const adv = S.settings.advanceOn && c.base ? c.base * num(S.settings.advancePct) / 100 : 0;
+    if (f) f.innerHTML = `<span>${fmtH(c.hours)} ч × ${fmtMoney(c.rate)}${c.night ? `<small>из них ночных ${fmtH(c.night)} ч</small>` : ''}${adv ? `<small>аванс ${fmtH(num(S.settings.advancePct))}% — ${fmtMoney(adv)}</small>` : ''}</span><b>${fmtMoney(c.base)}</b>`;
   };
 
   /* ---------- День ---------- */
@@ -1476,6 +1488,8 @@
         ${toggleLine('holidayOn', 'Праздники оплачиваются выше', 'праздничные дни РК')}
         ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5', 3, 's-holmult')}
         ${toggleLine('ratesNet', 'Ставка — сумма на руки', 'налоги уже вычтены, приложение их не считает')}
+        ${toggleLine('advanceOn', 'Беру аванс', 'часть зарплаты приходит заранее')}
+        ${inputLine('advancePct', 'Размер аванса', '%', 'от оплаты по ставке за смену, без надбавок', 3, 's-advpct')}
       </div>
       <div class="stack" id="s-tax"${st.ratesNet ? ' hidden' : ''}>
       <h3>Удержания</h3>
@@ -1518,6 +1532,7 @@
         const syncDeps = () => {
           root.querySelector('#s-tax').hidden = !!st.ratesNet;
           root.querySelector('#s-holmult').hidden = !st.holidayOn;
+          root.querySelector('#s-advpct').hidden = !st.advanceOn;
         };
         syncDeps();
         // после ввода показываем число красиво: «1 170», «1,5»
