@@ -645,22 +645,6 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .pane .addline { padding: 12px 0; margin: -10px 0; }
 .sheet:focus { outline: none; }
 
-/* Аванс и остаток к зарплате в карточке дохода */
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.split > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--fg) 6%, transparent); min-width: 0; }
-.split small { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.split b { font-size: 17px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
-.row.adv b { color: var(--muted); font-weight: 600; }
-
-/* Значок вывода аванса в клетке календаря */
-.cell .wd {
-  position: absolute; right: 5px; bottom: 5px; width: 15px; height: 15px; border-radius: 50%;
-  display: grid; place-items: center; font-size: 9px; font-weight: 700; line-height: 1;
-  background: color-mix(in srgb, var(--lavender) 22%, transparent); color: var(--lavender);
-}
-.cell.has-wd .dot { right: 24px; }
-@media (max-width: 350px) { .cell .wd { width: 13px; height: 13px; font-size: 8px; right: 3px; bottom: 3px; } }
-.row.adv b { color: var(--muted); }
 #d-work:empty { display: none; }
 
 /* Период выплаты зарплаты: лавандовая полоса внизу клеток, сплошная внутри недели */

@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '34'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '35'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -96,10 +96,10 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 11,
+      v: 12,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
-        ratesNet: true, advancePct: 40, payFrom: 5, payTo: 10, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
+        ratesNet: true, payFrom: 5, payTo: 10, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
         cell: 'hours', theme: 'system', sound: true, haptics: true,
         bonuses: [{ id: uid(), name: 'Надбавка за сменный график', kind: 'pct', value: 10 }, { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }],
       },
@@ -109,7 +109,6 @@
         { id: 'b', code: 'Б', name: 'Больничный', hours: 0, night: 0, color: '#f29bc0', work: false },
       ],
       hol: {},
-      wd: {},
       days: {},
     };
   }
@@ -192,19 +191,16 @@
         settings.bonuses = [...(settings.bonuses || []), { id: uid(), name: 'Доплата за стаж', kind: 'pct', value: 10, from: '2027-02-13' }];
       }
     }
-    let wd = d.wd && typeof d.wd === 'object' ? d.wd : {};
-    if (!d.v || d.v < 10) { // выводы аванса в декабре 2026
-      if (!Object.keys(wd).length) wd = { '2026-12-09': true, '2026-12-17': true, '2026-12-25': true, '2026-12-29': true };
-      delete settings.advanceOn;
+    if (!d.v || d.v < 12) { // авансы убраны из приложения
+      delete settings.advanceOn; delete settings.advancePct;
     }
     if (!d.v || d.v < 11) { // ухожу с поста в 19:55, 10 минут на сборы до газели
       types = types.map(t => t.id === 's' && t.end === '20:00' && !t.leave ? { ...t, leave: '19:55', prep: 10 } : t);
     }
     return {
-      v: 11,
+      v: 12,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
-      wd,
       types,
       days,
     };
@@ -257,7 +253,7 @@
 
   // «Отменить» возвращает отметки, виды смен и отметки праздников
   function pushUndo() {
-    undoStack.push(JSON.stringify({ days: S.days, types: S.types, hol: S.hol, wd: S.wd }));
+    undoStack.push(JSON.stringify({ days: S.days, types: S.types, hol: S.hol }));
     if (undoStack.length > 60) undoStack.shift();
     $('#undo-btn').hidden = false;
   }
@@ -265,7 +261,7 @@
     if (!undoStack.length) return;
     Sound.undo();
     const snap = JSON.parse(undoStack.pop());
-    if (snap && snap.days) { S.days = snap.days; S.types = snap.types || S.types; S.hol = snap.hol || {}; S.wd = snap.wd || S.wd || {}; }
+    if (snap && snap.days) { S.days = snap.days; S.types = snap.types || S.types; S.hol = snap.hol || {}; }
     else S.days = snap; // снимок старого формата
     if (paint && paint !== 'erase' && !typeById(paint)) paint = null;
     save(); render();
@@ -302,9 +298,6 @@
     return { t, sh, rate, length, brk, hours, night, base, nightPay, hol, extra, bonus, total: base + nightPay + hol + extra + bonus };
   }
 
-  /* Авансы. За каждую смену — advancePct% от оплаты по ставке (часы × ставка, без надбавок и прочего).
-     Он становится доступен на следующий день в 22:00–22:05. В день вывода (после 22:05) забирается
-     всё, что накопилось с прошлого вывода, — по сменам того же месяца. Остальное приходит с зарплатой. */
   // Зарплата за месяц приходит в следующем месяце, с payFrom по payTo число
   function payRange() {
     const a = Math.min(31, Math.max(1, Math.round(num(S.settings.payFrom) || 5)));
@@ -316,25 +309,6 @@
     const [a, b] = payRange(), d = new Date(y, m + 1, 1);
     return `${a === b ? a : `${a}–${b}`} ${MONTHS_GEN[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
   };
-  const nextDayKey = k => { const d = parseKey(k); d.setDate(d.getDate() + 1); return keyOfDate(d); };
-  const advOf = (k, e) => { const c = dayCalc(k, e); return c && c.t.work ? c.base * num(S.settings.advancePct) / 100 : 0; };
-  function advancePlan(extraWd) {
-    const wds = Object.keys(S.wd || {}).filter(k => S.wd[k]);
-    if (extraWd && !wds.includes(extraWd)) wds.push(extraWd);
-    wds.sort();
-    const shifts = Object.keys(S.days).sort().map(k => ({ k, a: advOf(k, S.days[k]) })).filter(x => x.a > 0);
-    const byShift = {}, byWd = {};
-    for (const w of wds) {
-      const month = w.slice(0, 8), list = [];
-      let sum = 0;
-      for (const x of shifts) {
-        if (byShift[x.k] || !x.k.startsWith(month) || nextDayKey(x.k) > w) continue;
-        byShift[x.k] = w; list.push(x.k); sum += x.a;
-      }
-      byWd[w] = { amount: sum, shifts: list };
-    }
-    return { byShift, byWd };
-  }
 
   function monthCalc(y, m, uptoKey) {
     const prefix = `${y}-${pad(m + 1)}-`;
@@ -358,16 +332,9 @@
     // Удержания с работника в РК: ОПВ (база до 50 МЗП), ВОСМС (база до 20 МЗП), ИПН после вычетов
     const st = S.settings;
     r.netMode = !!st.ratesNet;
-    // Выводы аванса в этом месяце и остаток к зарплате
-    if (num(st.advancePct) > 0 && !uptoKey) {
-      const plan = advancePlan();
-      r.withdrawals = Object.entries(plan.byWd).filter(([w, v]) => w.startsWith(prefix) && v.amount > 0).map(([w, v]) => ({ date: w, ...v }));
-      r.advance = r.withdrawals.reduce((a, x) => a + x.amount, 0);
-    } else { r.withdrawals = []; r.advance = 0; }
     if (r.netMode) { // ставка уже «на руки» — ничего не вычитаем
       r.opv = r.vosms = r.ipn = r.ipnBase = r.tax = 0;
       r.net = r.gross;
-      r.payout = r.net - r.advance;
       return r;
     }
     r.opv = Math.min(r.gross, 50 * MZP) * num(st.opvPct) / 100;
@@ -376,7 +343,6 @@
     r.ipn = r.ipnBase * num(st.ipnPct) / 100;
     r.tax = r.opv + r.vosms + r.ipn;
     r.net = r.gross - r.tax;
-    r.payout = r.net - r.advance;
     return r;
   }
 
@@ -651,7 +617,6 @@
       if (pay) label += `. Период зарплаты за ${MONTHS[(dt.getMonth() + 11) % 12].toLowerCase()}`;
       if (k === tk) label += '. Сегодня';
       if (e && e.note) { inner += '<span class="dot" aria-hidden="true"></span>'; label += '. Есть заметка'; }
-      if (S.wd && S.wd[k] && num(S.settings.advancePct) > 0) { inner += '<span class="wd" aria-hidden="true">₸</span>'; cls.push('has-wd'); label += '. Вывод аванса'; }
       let style = t ? `--c:${esc(t.color)};` : '';
       if (t && popKeys.has(k) && !reduced()) {
         const pk = popKeys.get(k), o = typeof pk === 'object' ? pk : { d: pk };
@@ -763,10 +728,7 @@
       <div class="sub">
         ${st.showNet && r.tax > 0 ? `<span>на руки <b>${fmtMoney(r.net)}</b></span>` : ''}
         ${hasPrev ? diffHtml(r.gross, p.gross, fmtMoney, pm) : ''}
-      </div>${r.advance > 0 ? `<div class="split">
-        <div><small>Авансы · ${r.withdrawals.length} ${plural(r.withdrawals.length, ['вывод', 'вывода', 'выводов'])}</small><b>${fmtMoney(r.advance)}</b></div>
-        <div><small>К зарплате</small><b>${fmtMoney(r.payout)}</b></div>
-      </div>` : ''}${progress}`;
+      </div>${progress}`;
 
     const avg = r.shifts ? r.gross / r.shifts : 0;
     $('#tiles').innerHTML = `
@@ -793,19 +755,12 @@
     }
     if (r.extra) rows.push(`<div class="row"><span>Разовые доплаты и вычеты</span><b>${fmtMoney(r.extra)}</b></div>`);
     if (rows.length) {
-      rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}${r.netMode && !(r.advance > 0) ? `<small>зарплата придёт ${payText(y, m)}</small>` : ''}</span><b>${fmtMoney(r.gross)}</b></div>`);
+      rows.push(`<div class="row total"><span>${r.netMode ? 'На руки' : 'Начислено'}${r.netMode ? `<small>зарплата придёт ${payText(y, m)}</small>` : ''}</span><b>${fmtMoney(r.gross)}</b></div>`);
       if (r.tax > 0) {
         if (r.opv) rows.push(`<div class="row minus"><span>ОПВ ${fmtH(num(st.opvPct))}%<small>пенсионные взносы</small></span><b>−${fmtMoney(r.opv)}</b></div>`);
         if (r.vosms) rows.push(`<div class="row minus"><span>ВОСМС ${fmtH(num(st.vosmsPct))}%<small>медстрахование</small></span><b>−${fmtMoney(r.vosms)}</b></div>`);
         if (num(st.ipnPct)) rows.push(`<div class="row minus"><span>ИПН ${fmtH(num(st.ipnPct))}%<small>${r.ipn ? `с ${fmtMoney(r.ipnBase)} после вычета` : `доход меньше вычета ${fmtMoney(num(st.deduction))}`}</small></span><b>${r.ipn ? '−' : ''}${fmtMoney(r.ipn)}</b></div>`);
         rows.push(`<div class="row total"><span>На руки</span><b>${fmtMoney(r.net)}</b></div>`);
-      }
-      if (r.advance > 0) {
-        for (const x of r.withdrawals) {
-          const a = parseKey(x.shifts[0]).getDate(), z = parseKey(x.shifts[x.shifts.length - 1]).getDate();
-          rows.push(`<div class="row adv"><span>Аванс ${parseKey(x.date).getDate()} ${MONTHS_GEN[parseKey(x.date).getMonth()]}<small>${x.shifts.length} ${plural(x.shifts.length, ['смена', 'смены', 'смен'])} · ${a === z ? `${a}` : `${a}–${z}`} ${MONTHS_GEN[m]}</small></span><b>−${fmtMoney(x.amount)}</b></div>`);
-        }
-        rows.push(`<div class="row total"><span>Остаток к зарплате<small>придёт ${payText(y, m)}</small></span><b>${fmtMoney(r.payout)}</b></div>`);
       }
     }
     const used = S.types.filter(tp => r.byType[tp.id]).map(tp =>
@@ -1228,10 +1183,7 @@
   }
   const setWorkFoot = (root, c) => {
     const f = root.querySelector('#wc-foot');
-    const adv = num(S.settings.advancePct) > 0 && c.base ? c.base * num(S.settings.advancePct) / 100 : 0;
-    const when = adv && c.key ? advancePlan().byShift[c.key] : null;
-    const advTxt = adv ? `аванс ${fmtH(num(S.settings.advancePct))}% — ${fmtMoney(adv)}${when ? ` · вывод ${parseKey(when).getDate()} ${MONTHS_GEN[parseKey(when).getMonth()]}` : c.key ? ' · придёт с зарплатой' : ''}` : '';
-    if (f) f.innerHTML = `<span>${fmtH(c.hours)} ч × ${fmtMoney(c.rate)}${c.night ? `<small>из них ночных ${fmtH(c.night)} ч</small>` : ''}${advTxt ? `<small>${advTxt}</small>` : ''}</span><b>${fmtMoney(c.base)}</b>`;
+    if (f) f.innerHTML = `<span>${fmtH(c.hours)} ч × ${fmtMoney(c.rate)}${c.night ? `<small>из них ночных ${fmtH(c.night)} ч</small>` : ''}</span><b>${fmtMoney(c.base)}</b>`;
   };
 
   /* ---------- День ---------- */
@@ -1260,7 +1212,6 @@
         <div class="stack" id="d-xs"></div>
         <button class="addline" id="d-addx">+ Доплата или вычет</button>
       </section>
-      <div class="group" id="d-wdgroup"><label class="line"><span>Вывожу аванс в этот день<small id="d-wdsub"></small></span><span class="toggle"><input type="checkbox" switch id="d-wd"${S.wd && S.wd[k] ? ' checked' : ''}><i></i></span></label></div>
       <label class="field" id="d-noteline">Заметка<textarea id="d-note" rows="2" placeholder="Подмена, переработка, кто менял…">${esc(note)}</textarea></label>
       <div class="stack" id="d-actions"></div>
       <div class="sheet-foot">
@@ -1318,7 +1269,7 @@
         const update = () => {
           const t = typeById(sel);
           const c = calc();
-          if (c && w) setWorkFoot(root, { ...c, key: S.days[k] && S.days[k].t === sel ? k : null });
+          if (c && w) setWorkFoot(root, c);
           // автоматические надбавки этого дня
           const rows = [];
           if (c && c.base) {
@@ -1348,19 +1299,6 @@
           renderTypes(); renderWork(); update();
         });
         root.querySelector('#d-hol').addEventListener('change', ev => { holOn = ev.target.checked; update(); });
-        // Вывод аванса: сколько заберёт вывод в этот день (после 22:05)
-        let wdOn = !!(S.wd && S.wd[k]);
-        const wdSub = () => {
-          const g = root.querySelector('#d-wdgroup');
-          g.hidden = !(num(S.settings.advancePct) > 0);
-          if (g.hidden) return;
-          const x = advancePlan(k).byWd[k];
-          root.querySelector('#d-wdsub').textContent = x && x.amount
-            ? `${wdOn ? 'придёт' : 'можно вывести'} ${fmtMoney(x.amount)} за ${x.shifts.length} ${plural(x.shifts.length, ['смену', 'смены', 'смен'])} · после\u00a022:05`
-            : 'к этому дню новых авансов нет';
-        };
-        root.querySelector('#d-wd').addEventListener('change', ev => { wdOn = ev.target.checked; wdSub(); });
-        wdSub();
         root.querySelector('#d-note').addEventListener('input', ev => { note = ev.target.value; });
         const xbox = root.querySelector('#d-xs');
         xbox.addEventListener('input', ev => {
@@ -1399,8 +1337,6 @@
           const out = entry();
           if (out) { S.days[k] = out; popKeys.set(k, 120); } else delete S.days[k];
           if (holOverride() === undefined) delete S.hol[k]; else S.hol[k] = holOverride();
-          S.wd = S.wd || {};
-          if (wdOn) S.wd[k] = true; else delete S.wd[k];
           save(); render(); api.close();
         };
         renderTypes(); renderWork(); renderXs(); update();
@@ -1576,7 +1512,6 @@
         ${inputLine('holidayMult', 'Коэффициент за праздник', '×', 'по ТК РК не меньше 1,5', 3, 's-holmult')}
         ${toggleLine('ratesNet', 'Ставка — сумма на руки', 'налоги уже вычтены, приложение их не считает')}
         <label class="line"><span>Зарплата приходит<small>за прошлый месяц; отмечено в календаре</small></span><span class="inp"><i>с</i><input data-s="payFrom" inputmode="numeric" style="width:2.6ch" value="${esc(String(st.payFrom ?? 5))}" aria-label="С какого числа"><i>по</i><input data-s="payTo" inputmode="numeric" style="width:2.6ch" value="${esc(String(st.payTo ?? 10))}" aria-label="По какое число"></span></label>
-        ${inputLine('advancePct', 'Аванс за смену', '%', 'от оплаты по ставке; доступен на следующий день в 22:00. Дни вывода отмечайте в календаре', 3, 's-advpct')}
       </div>
       <div class="stack" id="s-tax"${st.ratesNet ? ' hidden' : ''}>
       <h3>Удержания</h3>
