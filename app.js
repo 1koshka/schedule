@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'smena.v1';
-  const APP_VERSION = '35'; // увеличивать при каждом обновлении (и VERSION в sw.js)
+  const APP_VERSION = '36'; // увеличивать при каждом обновлении (и VERSION в sw.js)
   const $ = (s, r = document) => r.querySelector(s);
 
   const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -96,7 +96,7 @@
   /* ---------- Данные ---------- */
   function defaults() {
     return {
-      v: 12,
+      v: 13,
       settings: {
         rate: 1170, nightPct: 0, holidayOn: true, holidayMult: 1.5,
         ratesNet: true, payFrom: 5, payTo: 10, opvPct: 10, vosmsPct: 2, ipnPct: 10, deduction: 129750, showNet: true,
@@ -119,6 +119,42 @@
     for (let i = 0; d <= end; i++, d.setDate(d.getDate() + 1)) if (i % 4 < 2) s.days[keyOfDate(d)] = { t: 's' };
     return s;
   }
+  // Рабочие дни по графику на 2027 год (месяц → числа), 182 смены, 2002 часа
+  const SCHEDULE_2027 = {
+    1: [4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29],
+    2: [1, 2, 5, 6, 9, 10, 13, 14, 17, 18, 21, 22, 25, 26],
+    3: [1, 2, 5, 6, 9, 10, 13, 14, 17, 18, 21, 22, 25, 26, 29, 30],
+    4: [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30],
+    5: [1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29],
+    6: [1, 2, 5, 6, 9, 10, 13, 14, 17, 18, 21, 22, 25, 26, 29, 30],
+    7: [3, 4, 7, 8, 11, 12, 15, 16, 19, 20, 23, 24, 27, 28, 31],
+    8: [1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29],
+    9: [1, 2, 5, 6, 9, 10, 13, 14, 17, 18, 21, 22, 25, 26, 29, 30],
+    10: [3, 4, 7, 8, 11, 12, 15, 16, 19, 20, 23, 24, 27, 28, 31],
+    11: [1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29],
+    12: [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31],
+  };
+  function apply2027(days, types) {
+    const work = types.find(t => t.id === 's' && t.work) || types.find(t => t.work);
+    if (!work) return days;
+    // прежние записи 2027 года откладываются отдельно, чтобы их можно было вернуть
+    const old = Object.fromEntries(Object.entries(days).filter(([k]) => k.startsWith('2027-')));
+    try { if (Object.keys(old).length) localStorage.setItem(KEY + '.before2027', JSON.stringify(old)); } catch (e) { /* места нет */ }
+    const out = {};
+    for (const [k, e] of Object.entries(days)) {
+      if (!k.startsWith('2027-')) { out[k] = e; continue; }
+      // разовые доплаты и заметки дня сохраняются, сама отметка смены — нет
+      if (e && ((Array.isArray(e.xs) && e.xs.length) || e.note)) out[k] = { ...(e.xs ? { xs: e.xs } : {}), ...(e.note ? { note: e.note } : {}), t: e.t };
+    }
+    for (const [m, list] of Object.entries(SCHEDULE_2027)) {
+      for (const d of list) {
+        const k = `2027-${pad(+m)}-${pad(d)}`;
+        out[k] = { ...(out[k] || {}), t: work.id };
+      }
+    }
+    return out;
+  }
+
   function normalize(d) {
     const base = defaults();
     if (!d || typeof d !== 'object') throw new Error('bad');
@@ -197,12 +233,14 @@
     if (!d.v || d.v < 11) { // ухожу с поста в 19:55, 10 минут на сборы до газели
       types = types.map(t => t.id === 's' && t.end === '20:00' && !t.leave ? { ...t, leave: '19:55', prep: 10 } : t);
     }
+    let days2 = days;
+    if (!d.v || d.v < 13) days2 = apply2027(days, types); // официальный график на 2027 год
     return {
-      v: 12,
+      v: 13,
       settings,
       hol: d.hol && typeof d.hol === 'object' ? d.hol : {},
       types,
-      days,
+      days: days2,
     };
   }
   /* Хранение: основная запись + запасная копия «на вчера».
